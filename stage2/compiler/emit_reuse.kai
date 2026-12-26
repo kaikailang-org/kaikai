@@ -1,0 +1,185 @@
+#[doc("""
+Variant reuse: token donation, nested-cell settling and slot bookkeeping.
+
+C text for the slots of a reuse arm's donated cell.
+
+A slot the rebuild takes moves with the in-place overwrite. Any other
+slot's old child has no owner once overwritten: the unique branch
+releases it, the shared branch does not incref it.
+
+C text for the cells a variant reuse arm deconstructs below its donor.
+
+Each inner cell's binders are borrowed off the cell; the cell is then
+settled once per its `ReuseCell` plan: unique, its children move to the
+binders and its shell is freed (or kept as the arm's second reuse token);
+shared, each taken boxed binder beneath it gains a reference and the cell
+is released.
+
+Interprocedural reuse-token donation for the C backend.
+
+A match arm that captures an arm-top reuse token (`_arm_ru`, a unique
+constructor shell whose children already moved out) but tails into an
+out-of-line call — `balance_left(insert_loop(l,k,v), kx, vx, r)` in the
+red-black rb-tree — cannot consume that token: the callee allocates its
+own rebuild cells in its own frame, so the arm epilogue frees the shell
+(`kai_reuse_free`). The rb-tree throws away one 48-byte shell per balance
+call (~4.24 per insert), driving ~5x Koka's allocator traffic.
+
+Koka avoids this by inlining `balance` into `ins` before Perceus, so the
+parent shell and the rotation's third cell share one scope and its
+size-keyed `Available` pool donates the shell to the fresh constructor.
+kaikai has no inliner; replicating the pool alone is a no-op because there
+is nothing to thread across the call boundary. Instead this module crosses
+the boundary directly: the callee takes a hidden `KaiReuse _donor`
+parameter, the caller MOVES its live unconsumed token into that slot, and
+the callee's fresh-alloc rebuild cells consume it via `kai_variant_at`
+(which falls back to a fresh alloc when the token is null or a size
+mismatch — so donation is always sound). This is the classic
+linear-owned-resource transfer (Cyclone/ATS `Owned<Cell>`), not Koka reuse.
+
+Soundness contract of the `_donor` param:
+  - MOVE at the call site: the caller nulls its own token copy so the arm
+    epilogue free becomes a no-op. The token is move, never copy.
+  - consume-OR-free on every callee return path: leftover `_donor` is freed
+    at each donation-capable body's exit.
+  - size match: `kai_variant_at` writes only when the token's arity equals
+    the ctor's; otherwise it fresh-allocs, leaving the token for the exit
+    free. Never writes an M-slot ctor into an N-slot cell.
+  - fiber-local: the token belongs to the capturing fiber; a
+    donation-capable fn must stay pure/local (no cross-`spawn` propagation).
+""")]
+
+import compiler.ast
+import compiler.ast_decl
+import compiler.ast_ids
+
+#[doc("""
+Is this function body donation-capable — does it host a match-arm variant
+reuse rebuild that fresh-allocs a fixed-arity constructor? Such an arm is
+exactly where a donated token pays for a cell that would otherwise malloc.
+Structural, not name-based: any function whose body rebuilds a variant
+through a reuse arm qualifies, so the mechanism is not rb-tree-specific.
+""")]
+fn rd_body_is_capable(body: Expr) : Bool = rd_scan_capable_kind(body.kind)
+
+fn rd_scan_capable_kind(k: ExprKind) : Bool = match k {
+  EMatch(_, arms) -> rd_arms_have_variant_rebuild(arms)
+  EIf(_, t, opt_e) ->
+    rd_body_is_capable(t)
+      or (match opt_e {
+        None -> false
+        Some(e) -> rd_body_is_capable(e)
+      })
+  # A `= match {...}` body desugars to `EBlock(stmts, tail)` where the match
+  # sits in a statement, not the tail — scan both.
+  EBlock(ss, opt_tail) -> {
+    let tail_cap = match opt_tail {
+      None -> false
+      Some(e) -> rd_body_is_capable(e)
+    }
+    tail_cap or rd_stmts_capable(ss)
+  }
+  _ -> false
+}
+
+fn rd_stmts_capable(ss: [Stmt]) : Bool = match ss {
+  [] -> false
+  [s, ...rest] -> rd_stmt_capable(s) or rd_stmts_capable(rest)
+}
+
+fn rd_stmt_capable(s: Stmt) : Bool = match s {
+  SLet(_, _, e) -> rd_body_is_capable(e)
+  SExprStmt(e) -> rd_body_is_capable(e)
+  SVar(_, _, e, _, _) -> rd_body_is_capable(e)
+  _ -> false
+}
+
+# An arm rebuilds a variant when its body constructs a data constructor
+# (uppercase head) that embeds a nested constructor — the rotation shape
+# the reuse-variant path lowers with a fresh third cell.
+fn rd_arms_have_variant_rebuild(arms: [Arm]) : Bool = match arms {
+  [] -> false
+  [a, ...rest] -> match a {
+    Arm(pat, _, body) -> {
+      let here = rd_pat_deconstructs_variant(pat) and rd_expr_builds_nested_ctor(body)
+      here or rd_arms_have_variant_rebuild(rest)
+    }
+  }
+}
+
+# A donation-capable arm has the ROTATION shape: it deconstructs an INNER
+# cell — a sub-pattern that is itself a PVariant with payload (e.g.
+# `RBNode(_, RBNode(Red, lx, ..), ..)`). That inner deconstruction is what
+# the reuse-variant path lowers with a fresh third cell — the one a donated
+# token pays for. A FLAT arm (`ElPlain(x)`, `Node(l, k, r)` with no nested
+# ctor pattern) reuses at most its own shell, has no fresh third cell, so it
+# is NOT capable — narrowing to rotation keeps the `_donor` ABI off the many
+# simple reuse fns whose call sites don't all route through emit_user_call.
+fn rd_pat_deconstructs_variant(p: Pattern) : Bool = match p.pkind {
+  PVariant(_, subs) -> rd_any_sub_is_nested_variant(subs)
+  _ -> false
+}
+
+fn rd_any_sub_is_nested_variant(subs: [Pattern]) : Bool = match subs {
+  [] -> false
+  [s, ...rest] -> match s.pkind {
+    PVariant(_, isubs) -> list_length(isubs) > 0 or rd_any_sub_is_nested_variant(rest)
+    _ -> rd_any_sub_is_nested_variant(rest)
+  }
+}
+
+# The rebuild is a reuse-variant arm: Perceus rewrote the arm's tail ctor
+# `Ctor(...)` into `__perceus_reuse_variant(__pcs_scr, Ctor(...))` (the same
+# marker emit_c's reuse-variant path lowers with a fresh third cell). That
+# marker — NOT a bare ctor head — is the precise capability signal; a bare
+# `Ctor(...)` tail that Perceus did not mark reuses nothing. Walks if/block
+# tails to the arm's return position.
+fn rd_expr_builds_nested_ctor(e: Expr) : Bool = match e.kind {
+  ECall(f, _) -> rd_is_reuse_marker(f)
+  EIf(_, t, opt_e) ->
+    rd_expr_builds_nested_ctor(t)
+      or (match opt_e {
+        None -> false
+        Some(x) -> rd_expr_builds_nested_ctor(x)
+      })
+  EBlock(_, opt_tail) -> match opt_tail {
+    None -> false
+    Some(x) -> rd_expr_builds_nested_ctor(x)
+  }
+  EMatch(_, arms) -> rd_arms_have_variant_rebuild(arms)
+  _ -> false
+}
+
+# The Perceus reuse-cons / reuse-variant markers, whose lowering fresh-allocs
+# a same-size cell a donated token can pay for.
+fn rd_is_reuse_marker(f: Expr) : Bool = match f.kind {
+  EMark(MkReuseVariant) -> true
+  EMark(MkReuseCons) -> true
+  _ -> false
+}
+
+#[doc("""
+Every donation-capable top-level function, pre-scanned once so a call site
+can decide whether a callee accepts a `_donor`. A capable fn is one whose
+body `rd_body_is_capable` accepts.
+""")]
+pub fn rd_scan_capable(decls: [Decl]) : [FnId] = rd_scan_capable_go(decls, [])
+
+fn rd_scan_capable_go(decls: [Decl], acc: [FnId]) : [FnId] = match decls {
+  [] -> acc
+  [d, ...rest] -> match d {
+    DFn(_, fid, _, _, _, _, body, _, _, _, _, _) ->
+      if rd_body_is_capable(body) {
+        rd_scan_capable_go(rest, [fid, ...acc])
+      } else {
+        rd_scan_capable_go(rest, acc)
+      }
+    _ -> rd_scan_capable_go(rest, acc)
+  }
+}
+
+#[doc("Is the fn `f` in the pre-scanned donation-capable set?")]
+pub fn rd_is_capable(f: FnId, capable: [FnId]) : Bool = match capable {
+  [] -> false
+  [c, ...rest] -> if fnid_eq(c, f) { true } else { rd_is_capable(f, rest) }
+}
