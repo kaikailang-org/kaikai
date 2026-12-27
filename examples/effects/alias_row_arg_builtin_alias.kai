@@ -1,0 +1,16 @@
+# A builtin effect alias (`Console`) as a type argument, in return-type
+# position: it must expand to its base effects inside the nested row, so a body
+# that performs `Stdout` typechecks.
+
+type Stream[t, e] = () -> Option[t] / e
+
+fn mk() : Stream[Int, Console] = () => {
+  Stdout.print("builtin alias as type-arg ok")
+  None
+}
+
+fn main() : Int {
+  let s = mk()
+  let _ = s()
+  0
+}

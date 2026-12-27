@@ -1,0 +1,20 @@
+# A multi-component `type X = A | B` keeps nominal-union semantics:
+# only a body with no top-level `|` is a transparent alias. `match`
+# dispatches by variant name.
+
+type Color = Red | Green | Blue
+
+fn name_of(c: Color) : String {
+  match c {
+    Red -> "red"
+    Green -> "green"
+    Blue -> "blue"
+  }
+}
+
+fn main() : Int / Stdout {
+  Stdout.print(name_of(Red))
+  Stdout.print(name_of(Green))
+  Stdout.print(name_of(Blue))
+  0
+}

@@ -1,0 +1,30 @@
+# Positive fixture: a parametric effect with TWO type parameters whose ops
+# reference both. `worker`'s DECLARED row fixes `Repo[User, Int]`; `save` pins
+# that instantiation and `find` raises `Repo[?a, Int]`. The row dedup collapses
+# the two labels, so the dropped op's payload must be pinned from the declared
+# row, or `u.name` is rejected. `save` comes first, the order that needs it.
+type User = { name: String, age: Int }
+
+effect Repo[a, i] {
+  find(key: i) : Option[a]
+  save(key: i, ent: a) : Unit
+}
+
+fn worker() : Unit / Repo[User, Int] + Stdout {
+  Repo.save(1, User { name: "alice", age: 30 })
+  match Repo.find(1) {
+    Some(u) -> Stdout.print(u.name ++ " " ++ int_to_string(u.age))
+    None -> Stdout.print("none")
+  }
+}
+
+fn main() : Int / Stdout {
+  handle {
+    worker()
+    0
+  } with Repo[User, Int] {
+    find(key, resume) -> resume(Some(User { name: "alice", age: 30 }))
+    save(key, ent, resume) -> resume(())
+    return(x) -> x
+  }
+}

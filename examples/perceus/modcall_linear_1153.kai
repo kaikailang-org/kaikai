@@ -1,0 +1,18 @@
+# A value threaded through a `mod.fn(...)` call in a tail-recursive loop: the
+# module callee is a linear consumer, so the loop param moves and every vec
+# write lands in place (the harness asserts vec_cow=0 exactly).
+#
+# `step` lives in a sibling module and is deliberately NOT a trivial
+# forwarder, so the call survives forwarder inlining as an EModCall.
+import modcall_step_1153
+
+fn spin(v: Vec[Int], k: Int, n: Int) : Vec[Int] =
+  if k > n { v } else { spin(modcall_step_1153.step(v, k), k + 1, n) }
+
+fn main() : Int / Stdout {
+  let n = 1000
+  let v = spin(vec_empty(), 1, n)
+  Stdout.print(int_to_string(vec_length(v)))
+  Stdout.print(int_to_string(vec_get(v, n - 1)))
+  0
+}

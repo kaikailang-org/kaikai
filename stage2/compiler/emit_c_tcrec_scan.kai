@@ -1,0 +1,209 @@
+# Detection and scans for self-tail calls and TRMC shapes.
+
+import compiler.ast
+import compiler.ast_ids
+import compiler.ctor_ix
+import compiler.ret_slots
+import compiler.tail_pos
+import compiler.trmc_self_call
+import compiler.symtab
+
+#
+# The Perceus exit-drop wrap places `kai_internal_drop(...)`
+# calls *after* the body's tail expression, so neither gcc nor clang
+# can fold a self-recursive call into `jmp` at the C level. The
+# compiler-side fix rewrites self-tail-calls into a `goto`-loop with
+# parameter rebinding; this walker is the recognition half.
+#
+# `tcrec_has_tail_self_call(body, me, arity, tab)` returns true if `body`
+# contains at least one call to `me`, matched by identity, with `arity`
+# arguments in *tail position*. Tail position propagates
+# through:
+#   - EBlock(_, Some(tail))      — `tail` is tail
+#   - EIf(_, then, opt_else)     — both branches are tail
+#   - EMatch(_, arms)            — each arm body is tail
+# It does NOT propagate through:
+#   - ECall args / EBinop / EUnop / ERange / records / lists
+#   - EBlock stmts (only the trailing expression is tail)
+#   - EMatch scrutinee / EIf condition / match guards
+#   - ELambda body (different fn — never tail of the enclosing fn)
+#   - EPipe / EHandle (conservative; could be relaxed later)
+#
+pub(pkg) fn tcrec_has_tail_self_call(
+  body: Expr,
+  me: SelfRef,
+  arity: Int,
+  tab: SymTab
+) : Bool =
+  any(tail_leaves(body), leaf => tcrec_leaf_is_step(leaf, me, arity, tab))
+
+#
+# The list-build idiom is a tail-position cons whose CDR is a single
+# self-call, as a raw literal or in a cons match arm. The hole is always the
+# tail, and the step fresh-allocs a `kai_cons` cell (no reuse-in-place: a
+# missed optimisation, not a correctness gap). In a reuse-cons arm (spine
+# `TsConsScr`) the step must decref `_scr` itself: the goto skips the arm's
+# exit `kai_decref(_scr)`, so it would leak.
+
+# Shape 1 — a raw cons literal `[head, ...self_call]` in tail position.
+# Returns the cons args `[head, self_call]` when the spread cdr is a clean
+# single self-call and the head carries no self-call; else None.
+pub(pkg) fn trmc_list_cons_modcons(els: [ListElem], me: SelfRef, arity: Int) : Option[[Expr]] =
+  match els {
+    [ElPlain(head), ElSpread(tail)] -> {
+      let clean = tcrec_is_direct_self_call(tail, me, arity)
+        and (not tcrec_expr_has_self_call(head, me, arity))
+      if clean { Some([head, tail]) } else { None }
+    }
+    _ -> None
+  }
+
+# Shape 2 — the perceus reuse-cons rewrite of a cons arm, its args
+# `(scr, head, self_call)`. The first arg is the scrutinee handle that
+# lowers to the match emitter's `_scr`; the step decref's it so the
+# consumed input spine is freed level by level. Returns the cons args
+# `[head, self_call]` under the clean-single-site discipline.
+pub(pkg) fn trmc_reuse_cons_modcons(xs: [Expr], me: SelfRef, arity: Int) : Option[[Expr]] =
+  match xs {
+    [_scr, head, tail] -> {
+      let clean = tcrec_is_direct_self_call(tail, me, arity)
+        and (not tcrec_expr_has_self_call(head, me, arity))
+      if clean { Some([head, tail]) } else { None }
+    }
+    _ -> None
+  }
+
+fn tcrec_walk_call(
+  f: Expr,
+  xs: [Expr],
+  me: SelfRef,
+  arity: Int,
+  tab: SymTab
+) : Bool =
+  match f.kind {
+    EMark(MkReuseCons) -> is_some(trmc_reuse_cons_modcons(xs, me, arity))
+    _ -> (tcrec_callee_is_self(f, me) and list_length(xs) == arity)
+      or (tcrec_names_ctor(tab, f) and is_some(tcrec_ctor_modcons_slot(xs, me, arity)))
+  }
+
+fn tcrec_leaf_is_step(leaf: Expr, me: SelfRef, arity: Int, tab: SymTab) : Bool =
+  match leaf.kind {
+    ECall(f, xs) -> tcrec_walk_call(f, xs, me, arity, tab)
+    EList(els) -> is_some(trmc_list_cons_modcons(els, me, arity))
+    _ -> false
+  }
+
+# TRMC soundness gate: only an affine (suspend-free) effect row is
+# eligible. v1 accepts REmpty (no `/` row) only — the strictest case.
+# A handler that can multi-resume or a fiber that can suspend between
+# the cctx extend and apply would observe the partially-built spine
+# with an open NULL hole (Tier-1 corruption); those rows are rejected
+# and fall back to ordinary recursion.
+pub(pkg) fn trmc_row_is_affine(row: RowExpr) : Bool = match row {
+  REmpty -> true
+  _ -> false
+}
+
+# Does the body have at least one modulo-cons tail leaf? (a ctor in
+# tail position with a self-call slot). Distinguishes a TRMC fn from a
+# direct-tail-self-call fn so the right rewrite fires.
+pub(pkg) fn trmc_body_has_modcons(
+  body: Expr,
+  me: SelfRef,
+  arity: Int,
+  tab: SymTab
+) : Bool =
+  trmc_walk_modcons(trmc_unwrap_ret(body).kind, me, arity, tab)
+
+fn trmc_walk_modcons_opt(
+  o: Option[Expr],
+  me: SelfRef,
+  arity: Int,
+  tab: SymTab
+) : Bool = match o {
+  None -> false
+  Some(e) -> trmc_walk_modcons(trmc_unwrap_ret(e).kind, me, arity, tab)
+}
+
+fn trmc_walk_modcons(k: ExprKind, me: SelfRef, arity: Int, tab: SymTab) : Bool {
+  match k {
+    ECall(f, xs) -> match f.kind {
+      EMark(MkReuseCons) -> is_some(trmc_reuse_cons_modcons(xs, me, arity))
+      _ -> tcrec_names_ctor(tab, f) and is_some(tcrec_ctor_modcons_slot(xs, me, arity))
+    }
+    EList(els) -> is_some(trmc_list_cons_modcons(els, me, arity))
+    EIf(_, t, opt_e) ->
+      trmc_walk_modcons(trmc_unwrap_ret(t).kind, me, arity, tab)
+        or trmc_walk_modcons_opt(opt_e, me, arity, tab)
+    EMatch(_, arms) -> trmc_walk_modcons_arms(arms, me, arity, tab)
+    EBlock(_, opt_tail) -> trmc_walk_modcons_opt(opt_tail, me, arity, tab)
+    _ -> false
+  }
+}
+
+fn trmc_walk_modcons_arms(arms: [Arm], me: SelfRef, arity: Int, tab: SymTab) : Bool {
+  match arms {
+    [] -> false
+    [Arm(_, _, body), ...rest] -> {
+      if trmc_walk_modcons(trmc_unwrap_ret(body).kind, me, arity, tab) {
+        true
+      } else {
+        trmc_walk_modcons_arms(rest, me, arity, tab)
+      }
+    }
+  }
+}
+
+pub(pkg) fn trmc_expr_nth(xs: [Expr], i: Int) : Option[Expr] =
+  if i < 0 {
+    None
+  } else {
+    match xs {
+      [] -> None
+      [a, ...rest] -> if i == 0 { Some(a) } else { trmc_expr_nth(rest, i - 1) }
+    }
+  }
+
+# Peel a Perceus arm-ret wrap to its INNER value, exposing the modulo-cons
+# ctor; `trmc_rewrite_body` replants the wrap's drops (trmc_exit_drops).
+pub(pkg) fn trmc_unwrap_ret(e: Expr) : Expr {
+  match e.kind {
+    EBlock(stmts, opt_tail) -> match opt_tail {
+      Some(t) -> match t.kind {
+        ELocal(tl) ->
+          if ret_slot_id_is_scope(tl) {
+            trmc_find_ret_let_rhs(stmts, tl) ?? e
+          } else {
+            e
+          }
+        _ -> e
+      }
+      None -> e
+    }
+    _ -> e
+  }
+}
+
+fn trmc_find_ret_let_rhs(stmts: [Stmt], ret: LocalId) : Option[Expr] {
+  match stmts {
+    [] -> None
+    [s, ...rest] -> match s {
+      SLet(pat, _, rhs) -> match pat.pkind {
+        PBind(b) -> if local_eq(b.id, ret) { Some(rhs) } else { trmc_find_ret_let_rhs(rest, ret) }
+        _ -> trmc_find_ret_let_rhs(rest, ret)
+      }
+      _ -> trmc_find_ret_let_rhs(rest, ret)
+    }
+  }
+}
+
+# The constructor a callee names: a reference whose id is a constructor's.
+pub(pkg) fn tcrec_ctor_callee(tab: SymTab, f: Expr) : Option[SymId] = match f.kind {
+  ESym(s, _) -> if sym_is_ctor(tab, s) { Some(s) } else { None }
+  _ -> None
+}
+
+pub(pkg) fn tcrec_names_ctor(tab: SymTab, f: Expr) : Bool = match tcrec_ctor_callee(tab, f) {
+  Some(_) -> true
+  None -> false
+}

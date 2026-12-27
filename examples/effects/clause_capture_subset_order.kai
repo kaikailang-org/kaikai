@@ -1,0 +1,40 @@
+# Clause captures are indexed by the handle's cross-clause union order.
+#
+# `loud` captures `prefix` and `suffix`; `mark` captures only `suffix`, which
+# therefore sits at env slot 1, not slot 0 of `mark`'s own list. Reading slot 0
+# is a valid pointer to `prefix`: no crash and no RC imbalance, so only the
+# output comparison against the C oracle catches it.
+
+effect Note {
+  loud(msg: String) : Unit
+  mark(name: String) : Unit
+}
+
+fn make_noter[e](
+  prefix: String,
+  suffix: String,
+  body: () -> Unit / Note + e
+) : Unit / Stdout + e = handle {
+  body()
+} with Note {
+  loud(msg, resume) -> {
+    Stdout.print(prefix ++ msg ++ suffix)
+    resume(())
+  }
+  mark(name, resume) -> {
+    Stdout.print(name ++ suffix)
+    resume(())
+  }
+  return(x) -> x
+}
+
+fn run() : Unit / Note {
+  Note.loud(">>")
+  Note.mark("--")
+  Note.loud("<<")
+  Note.mark("==")
+}
+
+fn main() : Unit / Stdout {
+  make_noter("[", "]\n", run)
+}

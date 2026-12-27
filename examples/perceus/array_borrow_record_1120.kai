@@ -1,0 +1,21 @@
+# `Array[Record]` shape of the array borrow: `a[i].v` borrows the container,
+# while the record element escapes with +1 (the caller owns it) and is
+# dropped after the field read. Asserts the sum of the `v` fields (each 3,
+# over 50 records).
+
+type Cell = { v: Int }
+
+fn sum(a: Array[Cell], i: Int, n: Int, acc: Int) : Int / Mutable {
+  if i >= n {
+    acc
+  } else {
+    sum(a, i + 1, n, acc + a[i].v)
+  }
+}
+
+fn main() : Int / Stdout + Mutable {
+  let a = array_make(50, Cell { v: 3 })
+  let total = sum(a, 0, 50, 0)
+  Stdout.print(int_to_string(total))
+  0
+}

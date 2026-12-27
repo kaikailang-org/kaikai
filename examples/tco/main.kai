@@ -1,0 +1,15 @@
+# Self tail calls compile to a `goto`, so deep tail recursion runs in
+# constant C-stack space. Without TCO each frame is ~50-80 B on x86_64
+# -O0 and 50 M frames is ~3 GiB, far past Linux's 8 MiB main-thread
+# default; with it the program exits cleanly under a small `ulimit -s`.
+
+fn count_down(n: Int) : Int =
+  if n == 0 {
+    0
+  } else {
+    count_down(n - 1)
+  }
+
+fn main() {
+  print("count_down(50_000_000) = #{int_to_string(count_down(50_000_000))}")
+}

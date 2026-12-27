@@ -1,0 +1,15 @@
+# `Reader[T]` is a stateful-but-pure parameterised effect: the body only reads
+# via `Reader.ask()`, and the clause resumes with the environment held in the
+# handler-state slot. `Reader.ask() + 1` returns `43` under a handler installed
+# with `42`.
+
+fn main() : Int {
+  let r = handle {
+    Reader.ask() + 1
+  } with Reader[Int](42) {
+    ask(resume) -> resume(state)
+    return(x) -> x
+  }
+  assert r == 43
+  0
+}

@@ -1,0 +1,14 @@
+# A nested lambda whose body opens a handler (`with_mailbox`) must still
+# find its lambda info while the outer body is emitted.
+
+import actor
+
+# Outer lambda's body contains a `with_mailbox { ... }` call whose
+# trailing-lambda sugar produces a second, nested ELambda. Both lams
+# must live in the lifted table for codegen to wire them correctly.
+fn make_handler() : () -> Unit / Actor[Int] = () => with_mailbox { () }
+
+fn main() : Unit / Console {
+  let _ = make_handler()
+  Stdout.print("nested-lambda OK")
+}

@@ -1,0 +1,24 @@
+# A `match` over a union that lists every variant of every component is
+# exhaustive (`docs/unions.md` "Variant patterns").
+
+type ErrA = DivCero | RaizNeg
+
+type ErrB = NoDefBare | OtraCosa
+
+type ErrAB = ErrA | ErrB
+
+fn describir(e: ErrAB) : String =
+  match e {
+    DivCero -> "div"
+    RaizNeg -> "raiz"
+    NoDefBare -> "nodef"
+    OtraCosa -> "otra"
+  }
+
+fn main() : Int / Stdout {
+  Stdout.print(describir(DivCero))
+  Stdout.print(describir(RaizNeg))
+  Stdout.print(describir(NoDefBare))
+  Stdout.print(describir(OtraCosa))
+  0
+}

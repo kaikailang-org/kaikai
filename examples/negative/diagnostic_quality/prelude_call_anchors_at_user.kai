@@ -1,0 +1,11 @@
+# Diagnostic quality: a call to the prelude
+# function `print` with the wrong argument type
+# must anchor at the *user* call site, not at
+# the prelude declaration in stdlib. The golden
+# pins the user file and the line of the
+# offending call.
+
+fn main() : Int / Stdout {
+  print(42)
+  0
+}
