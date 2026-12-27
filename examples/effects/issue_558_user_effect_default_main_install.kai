@@ -1,0 +1,15 @@
+# A user-declared effect uses the same default-handler installation path as the
+# builtins: the `default { }` block bridges its op to a runtime C symbol via
+# `$extern_handler`, `default_setups_for` installs it at main entry, and `main`
+# invokes the op without an explicit `handle ... with`.
+
+effect MyConsole {
+  shout(msg: String) : Unit
+  default {
+    shout(msg, resume) -> $extern_handler("kai_default_stdout_print")
+  }
+}
+
+fn main() : Unit / MyConsole {
+  MyConsole.shout("hello from a user effect default")
+}

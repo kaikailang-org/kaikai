@@ -1,0 +1,13 @@
+# An unannotated `match` infers bottom-up through `synth_match`; it
+# must not be driven through `check_match` with a fresh var, which
+# would weaken inference.
+
+fn main() : Int / Stdout {
+  let xs = [1, 2, 3]
+  let n = match xs {
+    [] -> 0
+    [_, ...] -> 1
+  }
+  if n == 1 { Stdout.print("ok") } else { Stdout.print("bad") }
+  0
+}

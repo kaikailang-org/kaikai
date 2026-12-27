@@ -1,0 +1,24 @@
+# Grounding a return-only tparam from the call site: `let v: Vec[Point] =
+# [a..b] | stage` desugars to a Vec-collect whose element type is only in the
+# return (`Vec[b]`). Mono grounds `b` from the call site's resolved return
+# type, so the specialised loop unboxes its indices and inlines the record
+# ctor. The structural gate wants zero `call_ind` in it; the value gate sums
+# the result.
+
+import collections.vec
+
+type Point = { x: Int, y: Int }
+
+fn sum_xs(v: Vec[Point], i: Int, n: Int, acc: Int) : Int =
+  if i >= n {
+    acc
+  } else {
+    sum_xs(v, i + 1, n, acc + vec.get(v, i).x)
+  }
+
+fn main() : Int / Stdout {
+  let pts: Vec[Point] = [1..1000] | (k => Point { x: k, y: k * 2 })
+  let total = sum_xs(pts, 0, vec.length(pts), 0)
+  Stdout.print("total=#{int_to_string(total)}")
+  0
+}

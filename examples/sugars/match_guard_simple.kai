@@ -1,0 +1,21 @@
+# Guards in match arms.
+#
+# A guard parses with the same `allow_trailing_lambda = false`
+# discipline as `if` / `match` scrutinee positions. The guard here is
+# a plain function call; the `->` arm-body delimiter must be found
+# after it.
+
+fn small(n: Int) : Bool = n < 100
+
+fn classify(n: Int) : String {
+  match n {
+    x if small(x) -> "small"
+    _ -> "big"
+  }
+}
+
+fn main() : Int / Console {
+  print(classify(50))  # small
+  print(classify(500))  # big
+  0
+}

@@ -1,0 +1,8 @@
+# Negative fixture (type system): `+` is the Int arithmetic operator;
+# concatenation is `++`. Mixing Int and String must be rejected with a
+# type-mismatch diagnostic on the arithmetic operator.
+
+fn main() : Int {
+  let x = 1 + "two"
+  x
+}

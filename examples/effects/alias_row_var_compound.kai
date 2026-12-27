@@ -1,0 +1,11 @@
+# An alias with a fixed `Mutable` label and a row variable in the tail,
+# instantiated with a concrete row argument: the result is a closed row.
+
+pub type Stream[t, e] = () -> Option[t] / Mutable + e
+
+fn main() : Int {
+  let s: Stream[Int, Stdout] = () => None
+  let _ = s
+  print("alias_row_var_compound ok")
+  0
+}

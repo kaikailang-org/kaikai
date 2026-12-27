@@ -1,0 +1,17 @@
+# A named row alias (`type SB = Stdout + Stderr`) as a type argument must expand
+# to its base labels in the instantiated alias row, not survive as a literal
+# effect label `SB`. The producer performs `Stdout` to prove it resolved.
+
+type SB = Stdout + Stderr
+
+type Stream[t, e] = () -> Option[t] / e
+
+fn produce() : Stream[Int, SB] = () => {
+  Stdout.print("named row alias ok")
+  None
+}
+
+fn main() : Int {
+  let _ = produce()()
+  0
+}

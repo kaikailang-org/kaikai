@@ -1,0 +1,17 @@
+# Lambdas carry an *open* row by default (a fresh tail variable). A closed row
+# would make a row variable shared by two lambda arguments unify with the first
+# lambda's row and reject any extra effect in the second.
+#
+# `apply2` is row-polymorphic in `e` and takes two thunks: the first is pure,
+# the second performs `Stdout`.
+
+fn apply2(pure: () -> Bool / e, eff: () -> Unit / e) : Unit / e =
+  if pure() { eff() } else { () }
+
+fn main() : Int / Stdout {
+  apply2(() => true, () => {
+    print("yes")
+    ()
+  })
+  0
+}

@@ -1,0 +1,30 @@
+# examples/perceus/phase4_unbox_payload.kai — variant with a mixed primitive +
+# pointer payload: construction, match destructure and reconstruction
+# round-trip without RC drift on the typed slot path.
+#
+# `BNode` holds a pointer slot (the subtree) and an Int slot.
+
+pub type Box = BLeaf | BNode(Box, Int)
+
+fn depth(b: Box) : Int = match b {
+  BLeaf -> 0
+  BNode(t, _v) -> 1 + depth(t)
+}
+
+fn label_sum(b: Box) : Int = match b {
+  BLeaf -> 0
+  BNode(t, v) -> v + label_sum(t)
+}
+
+fn build(n: Int, acc: Box) : Box =
+  if n <= 0 {
+    acc
+  } else {
+    build(n - 1, BNode(acc, n))
+  }
+
+fn main() : Unit / Console {
+  let b = build(5, BLeaf)
+  print(int_to_string(depth(b)))
+  print(int_to_string(label_sum(b)))
+}

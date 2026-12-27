@@ -1,0 +1,7 @@
+# Unboxing fixture — Int param + Int return.
+
+fn double(n: Int) : Int = n + n
+
+fn main() {
+  print(int_to_string(double(21)))
+}

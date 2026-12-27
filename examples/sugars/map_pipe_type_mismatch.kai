@@ -1,0 +1,11 @@
+# Negative: passing a non-function as the right operand of `|` is a
+# type error. The pipe resolves to the list `map`, and the checker
+# reports "type mismatch in function call" against its second
+# parameter (`(a) -> b`). `<name>.err.expected` holds the message and
+# position.
+
+fn main() : Int {
+  let bad = [1, 2, 3] | "not a function"
+  print(int_to_string(reduce(bad, 0, (acc, x) => acc + x)))
+  0
+}

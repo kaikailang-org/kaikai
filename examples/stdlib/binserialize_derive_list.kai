@@ -1,0 +1,27 @@
+# `#[derive(BinSerialize)]` for a record with a `[T]` field. There is no `impl`
+# for List, so the derive routes list fields through `bin_list_to_bytes` /
+# `bin_list_from_bytes`, passing the element type's encoder/decoder as closures.
+
+#[derive(BinSerialize)]
+type Bag = { name: String, items: [Int] }
+
+fn main() : Int {
+  let b = Bag { name: "things", items: [10, 20, 30] }
+  let bs = to_bytes(b)
+  print(int_to_string(array_length(bs)))
+  match bag_from_bytes(bs, 0) {
+    Err(m) -> print(m)
+    Ok(c) -> {
+      print(c.value.name)
+      match c.value.items {
+        [a, b2, c2] -> {
+          print(int_to_string(a))
+          print(int_to_string(b2))
+          print(int_to_string(c2))
+        }
+        _ -> print("unexpected length")
+      }
+    }
+  }
+  0
+}

@@ -1,0 +1,55 @@
+# A parameterised handler clause reads `state` once and forwards it to a
+# consuming sink. That single read must dup: a raw transfer of the handler's
+# state slot lets `kai_string_concat` free it before the next op call
+# reads it again.
+#
+# This is the "Carrier" arm of the shape in `r10_repro.kai` ("Reader"). Both are
+# kept so a regression that shows under only one effect name still fails
+# tier1-asan.
+#
+# A regression shows up as either:
+#   - blank or garbage prefix bytes on the second/third Trace.log
+#   - SIGSEGV / SIGBUS, or
+#   - heap-use-after-free under ASAN+UBSan in
+#     `kai_string_concat`.
+
+import trace
+
+effect Carrier[t] {
+  read() : t
+}
+
+pub fn with_log_prefix_buggy[r, e](
+  prefix: String,
+  body: () -> r / Trace + e
+) : r / Trace + e {
+  handle {
+    handle {
+      body()
+    } with Trace {
+      log(msg, resume) -> {
+        Trace.log(Carrier.read() ++ ": " ++ msg)
+        resume(())
+      }
+      checkpoint(name, resume) -> {
+        Trace.log(Carrier.read() ++ ": checkpoint: " ++ name)
+        resume(())
+      }
+      return(x) -> x
+    }
+  } with Carrier[String](prefix) {
+    # Single read of `state`: it must dup.
+    read(resume) -> resume(state)
+    return(x) -> x
+  }
+}
+
+fn worker() : Unit / Trace {
+  Trace.log("first")
+  Trace.log("second")
+  Trace.log("third")
+}
+
+fn main() : Unit / Stdout = with_trace_default {
+  with_log_prefix_buggy("P", worker)
+}

@@ -1,0 +1,42 @@
+# A fiber spawned inside a `nursery` performs a builtin effect (`Log`) whose
+# handler is installed in the PARENT fiber, lexically enclosing the `spawn`.
+# Handler evidence is per-fiber and does not cross a `spawn`, so the child
+# resolves `Log` to its `default {}` block. The default node must be installed
+# even when a handler absorbs `Log` from main's row. The default INFO line (on
+# stderr) also proves the perform lands on `info`, not `warn`: handler op-thunks
+# follow the default block's op order, so both index the same slot.
+import spawn
+
+fn worker() : Unit / Log + Console {
+  Stdout.print("worker: about to perform Log.info")
+  Log.info("hi from spawned fiber")
+  Stdout.print("worker: after Log.info")
+}
+
+fn main() : Int / Spawn + Console {
+  handle {
+    nursery { n ->
+      let f = n.spawn(worker)
+      n.await(f)
+    }
+    0
+  } with Log {
+    debug(m, resume) -> {
+      Stdout.print("DEBUG " ++ m)
+      resume(())
+    }
+    info(m, resume) -> {
+      Stdout.print("INFO " ++ m)
+      resume(())
+    }
+    warn(m, resume) -> {
+      Stdout.print("WARN " ++ m)
+      resume(())
+    }
+    error(m, resume) -> {
+      Stdout.print("ERROR " ++ m)
+      resume(())
+    }
+    return(x) -> x
+  }
+}

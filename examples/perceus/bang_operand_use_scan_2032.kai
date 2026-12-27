@@ -1,0 +1,21 @@
+# A block-`let` binder whose only read sits inside the operand of `!`. The
+# emitter's use scan must see that read: a binder it takes for unused is
+# decref'd right after its `let`, while the call it feeds still owns it, and
+# the recycled cell corrupts a later value.
+
+type Msg = { wekufe: String, duration_ms: Int }
+
+fn validate(m: Msg) : Result[Msg, String] = Ok(m)
+
+fn decode() : Result[Msg, String] {
+  let m = Msg { wekufe: "w", duration_ms: 52 }
+  let v = validate(m)!
+  Ok(v)
+}
+
+fn main() : Unit / Stdout {
+  Stdout.print(match decode() {
+    Ok(m) -> "decoded #{m.wekufe} #{m.duration_ms}"
+    Err(e) -> e
+  })
+}

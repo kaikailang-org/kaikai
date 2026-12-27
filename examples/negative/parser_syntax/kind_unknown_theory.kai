@@ -1,0 +1,6 @@
+# Negative fixture (parser): a `kind` declaration must name a theory
+# from the closed catalog; an unknown name is rejected at parse time.
+
+kind Money : NoSuchTheory with unit
+
+fn main() : Int = 0

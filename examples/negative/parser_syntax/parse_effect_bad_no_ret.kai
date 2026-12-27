@@ -1,0 +1,12 @@
+# Negative test: an effect operation without a
+# return type fails to parse. Each effect
+# operation must be `name(args) : ReturnType`.
+# The parser should reject this with a clear
+# "expected `:` before operation return type"
+# diagnostic at the closing brace.
+
+effect Bad {
+  noret(s: String)
+}
+
+fn main() : Int { 0 }
