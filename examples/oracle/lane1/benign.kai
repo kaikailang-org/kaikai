@@ -1,0 +1,14 @@
+# Independence oracle BENIGN baseline: identical to adversary.kai except the
+# root fn is named `tagx`, which collides with nothing in `lib`. Its
+# `--dump-typed-core` dump of `lib` is the reference the adversary's must
+# match byte for byte.
+
+import lib
+
+#[doc("Benign root fn whose name collides with nothing in lib.")]
+fn tagx(x: Int) : String = "ROOT"
+
+fn main() : Unit / Stdout {
+  println(lib.driver())
+  println(tagx(0))
+}

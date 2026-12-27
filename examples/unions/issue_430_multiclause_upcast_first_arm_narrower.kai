@@ -1,0 +1,24 @@
+# A multi-argument multi-clause body desugars to nested `match`es.
+# `check_match` must walk them via `check_arms` so the annotated return
+# type reaches every leaf body; synthesising a nested match would pin
+# its type to the first arm and reject the D3 upcast.
+
+type ErrorA = NoDefinida(String)
+
+type ErrorB = | DivCero
+
+type ErrorAB = ErrorA | ErrorB
+
+fn lookup(xs: [Real], i: Int) : Result[Real, ErrorAB] {
+  case [], _ -> Err(NoDefinida("empty"))
+  case [v, ...], 0 -> Ok(v)
+  case [_, ...rest], n -> lookup(rest, n - 1)
+}
+
+fn main() : Int / Stdout {
+  match lookup([], 0) {
+    Ok(_) -> Stdout.print("ok")
+    Err(_) -> Stdout.print("err")
+  }
+  0
+}

@@ -1,0 +1,20 @@
+# A user root fn must not shift the typed AST of an imported module.
+# `main` defines `fn tag(Int)`, a shadow of the bare name `lib.driver`
+# calls internally, and two facts must hold:
+#
+#   1. `lib.driver()` stays "STR:hi": the imported module narrows its own
+#      bare `tag("hi")`, blind to the user's `tag`.
+#   2. `tag(0)` is "ROOT": the user's shadow still wins in user code.
+#
+# Visibility is directional: core never sees user, and the user's own
+# shadowing is not weakened.
+
+import lib
+
+#[doc("Adversarial root shadow of the bare name `lib.driver` calls.")]
+fn tag(x: Int) : String = "ROOT"
+
+fn main() : Unit / Stdout {
+  println(lib.driver())
+  println(tag(0))
+}

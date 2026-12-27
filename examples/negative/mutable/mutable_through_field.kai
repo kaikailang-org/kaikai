@@ -1,0 +1,17 @@
+# `array_set` on an Array read from a record field originating outside
+# the function is an observable mutation: the fn declares no row, so it
+# must be rejected.
+
+pub type Bucket = { items: Array[Int] }
+
+pub fn writer(b: Bucket) : Unit {
+  let _ = Mutable.array_set(b.items, 0, 99)
+  ()
+}
+
+fn main() : Int / Mutable {
+  let xs = Mutable.array_make(1, 0)
+  let b = Bucket { items: xs }
+  writer(b)
+  Mutable.array_get(xs, 0)
+}

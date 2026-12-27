@@ -1,0 +1,12 @@
+# A `{ x -> ... }` after a newline is a lambda-block of its own (a
+# function value), not a trailing lambda of the bare callable on the
+# line above.
+
+fn call_one(f: (Int) -> Int) : Int = f(7)
+
+fn main() : Int / Console {
+  let _ = call_one
+  let f = { x -> x + 1 }
+  print("#{f(40)}")  # expected: 41
+  0
+}

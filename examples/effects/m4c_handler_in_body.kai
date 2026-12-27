@@ -1,0 +1,33 @@
+# A polymorphic body with an `EHandle` inside it, monomorphised twice. Each
+# clause symbol carries the specialisation's fn name, or the two copies would
+# define the same C symbol and the link would fail.
+
+effect Logger {
+  log(s: String) : Unit
+}
+
+# Polymorphic helper whose body installs a `Logger` handler. Two (a, b) tuples
+# make `monomorphise` emit two copies, each with its own `log` clause symbol.
+fn process_with_log[a, b](init: a, transform: (a) -> b) : b {
+  let r = handle {
+    let v = transform(init)
+    Logger.log("done")
+    v
+  } with Logger {
+    log(s, resume) -> resume(())
+    return(x) -> x
+  }
+  r
+}
+
+fn bump(n: Int) : Int = n + 1
+
+fn lengthof(s: String) : Int = string_length(s)
+
+fn main() : Int {
+  let a = process_with_log(7, bump)
+  let b = process_with_log("kaikai", lengthof)
+  assert a == 8
+  assert b == 6
+  0
+}

@@ -1,0 +1,32 @@
+# A single-use owned param whose only read sits on one branch must be released
+# on every path that never reaches the read: the builtin-name arms return
+# early and the list is consumed only in the final else. The gate
+# (`make test-perceus-1303-single-use-branch-leak`) asserts leaked < 100.
+
+fn sum_list(xs: [Int]) : Int = match xs {
+  [] -> 0
+  [h, ...t] -> h + sum_list(t)
+}
+
+fn tag_of(name: String, decls: [Int]) : Int =
+  if name == "Some" {
+    16
+  } else if name == "Ok" {
+    17
+  } else {
+    sum_list(decls)
+  }
+
+fn drive(n: Int, acc: Int) : Int =
+  if n == 0 {
+    acc
+  } else {
+    drive(n - 1, acc + tag_of("Some", [n, n + 1, n + 2]))
+  }
+
+fn main() : Int / Stdout {
+  let a = drive(5000, 0)
+  let b = tag_of("user", [1, 2, 3])
+  Stdout.print("a=#{int_to_string(a)} b=#{int_to_string(b)}\n")
+  0
+}

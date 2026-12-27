@@ -1,0 +1,11 @@
+# `Composition` is public and user-declarable, like `AbelianGroup`/`Module`: a
+# user declares a kind over it and its habitant introducer.
+kind Frame : Composition with frame
+
+frame hdr
+
+frame body
+
+pub fn main() : Unit / Console {
+  print("composition user kind ok")
+}

@@ -1,0 +1,44 @@
+# Stdlib polymorphic `Hash` for `[T]` / `Option[T]` / `Result[T, E]`. Only
+# invariants are pinned (equal inputs hash equal, different shapes differ,
+# `None` is 0), so the mixing constant can change.
+
+fn main() : Unit / Console {
+  # Determinism: hash([1,2,3]) is the same on each call.
+  let h1 = hash([1, 2, 3])
+  let h2 = hash([1, 2, 3])
+  let det1: Bool = h1 == h2
+  println("#{det1}")
+
+  # Empty list hashes deterministically too.
+  let he1 = hash([])
+  let he2 = hash([])
+  let det2: Bool = he1 == he2
+  println("#{det2}")
+
+  # None hashes to 0; Some(0) must differ from it.
+  let hn = hash(None)
+  let hs0 = hash(Some(0))
+  let none_zero: Bool = hn == 0
+  let some_distinct: Bool = hs0 != hn
+  println("#{none_zero}")
+  println("#{some_distinct}")
+
+  # Ok / Err with equal-hashing payloads must not collide.
+  let ho: Result[Int, String] = Ok(0)
+  let he: Result[Int, String] = Err("")  # hash("") via FNV-1a builtin
+  let h_ok = hash(ho)
+  let h_err = hash(he)
+  let ok_err_distinct: Bool = h_ok != h_err
+  # Ok(1) vs Err(0) collides under additive per-variant offsets.
+  let ho1: Result[Int, Int] = Ok(1)
+  let he0: Result[Int, Int] = Err(0)
+  let no_old_collision: Bool = hash(ho1) != hash(he0)
+  println("#{ok_err_distinct}")
+  println("#{no_old_collision}")
+
+  # Determinism across nested Option[[Int]].
+  let nested1 = hash(Some([1, 2, 3]))
+  let nested2 = hash(Some([1, 2, 3]))
+  let det3: Bool = nested1 == nested2
+  println("#{det3}")
+}

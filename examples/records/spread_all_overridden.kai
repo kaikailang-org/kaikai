@@ -1,0 +1,13 @@
+# Every field overridden in a spread: `P { ...p, x: 10, y: 20, z: 30 }` is
+# observably the same as `P { x: 10, y: 20, z: 30 }`. The desugarer still emits
+# a let-binding for `p`, but every field comes from the override list.
+
+type P = { x: Int, y: Int, z: Int }
+
+fn main() : Unit / Console {
+  let p = P { x: 1, y: 2, z: 3 }
+  let q = P { ...p, x: 10, y: 20, z: 30 }
+  print("x=#{q.x}")
+  print("y=#{q.y}")
+  print("z=#{q.z}")
+}

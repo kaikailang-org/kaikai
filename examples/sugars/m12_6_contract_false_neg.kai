@@ -1,0 +1,8 @@
+# A contract predicate the parser-time const folder proves `false` is a
+# compile-time error pointing at the clause keyword.
+
+fn buggy(x: Int) : Int
+  requires false
+  = x
+
+fn main() : Unit / Stdout = Stdout.print("never reached")

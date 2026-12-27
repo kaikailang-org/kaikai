@@ -1,0 +1,11 @@
+# `driver` does a bare `tag("hi")`, which receiver-type narrowing must
+# resolve to `tag_str.tag`. This module is imported, so `root_fns` stays
+# empty for it: a root `fn tag` must be invisible here, and the
+# `--dump-typed-core` dumps with (adversary) and without (benign) that shadow
+# must match.
+
+import tag_str
+import tag_int
+
+#[doc("Bare-call `tag` whose narrowing must stay user-independent.")]
+pub fn driver() : String = tag("hi")

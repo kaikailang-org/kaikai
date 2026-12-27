@@ -1,0 +1,22 @@
+# Nullary variants are shared immortal singletons (saturated rc, so incref and
+# decref are no-ops). This loop returns `None` many times; a broken singleton
+# path would surface as a crash when decref tries to free() the static cell.
+
+fn maybe_none(n: Int) : Option[Int] =
+  if n > 100 { Some(n) } else { None }
+
+fn count_nones(n: Int, acc: Int) : Int =
+  if n == 0 {
+    acc
+  } else {
+    match maybe_none(n) {
+      None -> count_nones(n - 1, acc + 1)
+      Some(_) -> count_nones(n - 1, acc)
+    }
+  }
+
+fn main() : Int / Console {
+  let n = count_nones(50, 0)
+  print(int_to_string(n))
+  0
+}

@@ -1,0 +1,8 @@
+# A folded-false postcondition can never hold, so the compiler rejects the
+# program rather than emit a guaranteed panic.
+
+fn buggy(x: Int) : Int
+  ensures 1 == 2
+  = x
+
+fn main() : Unit / Stdout = Stdout.print("never reached")

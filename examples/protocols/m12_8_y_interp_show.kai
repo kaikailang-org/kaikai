@@ -1,0 +1,19 @@
+# `#{x}` interpolation dispatches via Show when the program has the protocol
+# declared: the desugar lifts each interp body into `show(...)` ahead of
+# inference. Without `Show`, the emit-time `kai_to_string` path applies.
+
+type Money = { amount: Int, currency: String }
+
+impl Show for Money {
+  fn show(m: Money) : String =
+    int_to_string(m.amount) ++ " " ++ m.currency
+}
+
+fn main() : Int {
+  let m = Money { amount: 100, currency: "USD" }
+  let m2 = Money { amount: 50, currency: "EUR" }
+  print("Balance: #{m}")
+  print("Two amounts: #{m} and #{m2}.")
+  print("Plain int via Show: #{42}")
+  0
+}

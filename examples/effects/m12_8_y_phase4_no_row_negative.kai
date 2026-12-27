@@ -1,0 +1,11 @@
+# A helper fn that performs IO via the prelude (`print`, `eprint`, `read_line`,
+# `read_file`, `write_file`) but does NOT declare the matching effect in its row
+# is rejected by the typer with a diagnostic naming the fn and the missing
+# effect.
+
+pub fn pure_fn(x: Int) : Int {
+  print("side effect!")
+  x + 1
+}
+
+fn main() : Int = pure_fn(0)
