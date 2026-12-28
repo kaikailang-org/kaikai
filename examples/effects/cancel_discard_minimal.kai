@@ -1,0 +1,17 @@
+# Minimal continuation-discard fixture. The `with Cancel { raise(resume) -> 42 }`
+# clause discards `resume`, so `Cancel.raise()` unwinds out of the `handle`
+# block: the body tail (`99`) never runs and the handle value is the clause
+# return 42. Both backends must print 42.
+
+fn main() : Int / Console + Cancel {
+  let r = handle {
+    Cancel.raise()
+    99
+  } with Cancel {
+    raise(resume) -> {
+      42
+    }
+  }
+  Stdout.print(int_to_string(r))
+  0
+}

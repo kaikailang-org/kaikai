@@ -1,0 +1,30 @@
+# Supervision pattern using Actor[Msg] + Spawn primitives. docs/actors.md ships
+# no prebuilt `supervisor`: the pattern is short enough to write by hand.
+#
+# The main fiber, with its own mailbox, launches two workers that report back
+# through it: `Actor.receive()` parks the supervisor and a worker's `Actor.send`
+# wakes it. Status messages use explicit `Actor.send`; Link / Monitor are
+# reserved for crash signaling (`m8_monitor.kai`, `m8_trap_exit.kai`).
+
+import actor
+import spawn
+
+type WorkerStatus = Done(Int)
+
+fn worker_eleven() : WorkerStatus = Done(11)
+
+fn worker_twentytwo() : WorkerStatus = Done(22)
+
+fn print_status(s: WorkerStatus) : Unit / Console = match s {
+  Done(v) -> Stdout.print(int_to_string(v))
+}
+
+fn main() : Int / Console + Spawn {
+  with_mailbox {
+    Actor.send(Actor.self(), spawn.await(spawn.spawn(worker_eleven)))
+    Actor.send(Actor.self(), spawn.await(spawn.spawn(worker_twentytwo)))
+    print_status(Actor.receive())
+    print_status(Actor.receive())
+    0
+  }
+}

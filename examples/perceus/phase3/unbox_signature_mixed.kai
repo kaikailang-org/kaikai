@@ -1,0 +1,19 @@
+# Unboxing fixture — mixed-primitive signature.
+#
+# `clamp_or` takes `(Int, Int, Bool, Real) -> Real`: all four arguments and
+# the return are unboxable.
+
+fn clamp_or(n: Int, max: Int, use_real: Bool, fallback: Real) : Real {
+  if not use_real {
+    fallback
+  } else if n > max {
+    0.0
+  } else {
+    1.0
+  }
+}
+
+fn main() {
+  let r = clamp_or(5, 10, true, 0.5)
+  if r == 1.0 { print("inside") } else { print("outside") }
+}

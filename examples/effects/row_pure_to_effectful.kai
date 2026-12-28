@@ -1,0 +1,25 @@
+# A pure named callback is accepted where `(args) -> ret / e` is
+# expected; the reverse, effectful into a pure slot, is rejected (see
+# row_mismatch_higher_order.kai).
+#
+# `pure_double` has an REmpty signature, so its scheme gains a phantom
+# row variable; the call site instantiates it fresh and unifies it with
+# `{Io}`.
+
+effect Io {
+  print(s: String) : Unit
+}
+
+fn pure_double(x: Int) : Int {
+  x + x
+}
+
+fn use_io(f: (Int) -> Int / Io) : Int {
+  42
+}
+
+fn main() : Int / Stdout {
+  let r = use_io(pure_double)
+  Stdout.print(int_to_string(r))
+  0
+}

@@ -1,0 +1,55 @@
+# Unboxing performance benchmark: a tight numeric inner loop whose chain in
+# `pure_chain` collapses to raw `int64_t` arithmetic. Compare wall-clock with
+# the equivalent C loop `unbox_bench.c.ref`:
+#
+#   $ time ./build/perceus-unbox_bench
+#   $ time ./build/unbox_bench_c_ref
+
+fn pure_chain(seed: Int) : Int {
+  # Raw-only chain: every binding is a literal-seeded `int64_t`. The body
+  # is intentionally long so each iteration carries a meaningful unboxed
+  # arithmetic payload that dominates the per-call overhead of the loop.
+  let a = 1 + 2
+  let b = a * 7
+  let c = b - a
+  let d = c + a + b
+  let e = d % 100
+  let f = e * e
+  let g = f + d
+  let h = g - 1
+  let i_ = h + 3
+  let j = i_ * 5
+  let k = j + a + b + c
+  let l = k % 257
+  let m_ = l + e + f
+  let n_ = m_ + j - h
+  let o_ = n_ * 3 + a
+  let p_ = o_ - b + c
+  let q_ = p_ + d + e
+  let r_ = q_ * 2 - f
+  let s_ = r_ + g + h
+  let t_ = s_ - i_ + j
+  let u_ = t_ + k - l
+  let v_ = u_ * 7 + m_
+  let w_ = v_ % 1009
+  let x_ = w_ + n_ + o_
+  let y_ = x_ - p_ + q_
+  let z_ = y_ + r_ - s_
+  z_ + t_ + u_ + v_ + w_ + x_ + y_
+}
+
+fn bench_loop(iters: Int, acc: Int) : Int {
+  if iters > 0 {
+    let r = pure_chain(iters)
+    bench_loop(iters - 1, acc + r)
+  } else {
+    acc
+  }
+}
+
+fn main() {
+  # 1M self-tail calls through a perceus-wrapped body must stay in constant
+  # stack: the TCO rewrite runs before perceus.
+  let r = bench_loop(1000000, 0)
+  print(int_to_string(r))
+}

@@ -1,0 +1,19 @@
+# Unboxing fixture, `Real` arithmetic: the inner floating-point arithmetic
+# collapses to raw `double` operations (the gate greps that no `kai_op_add(` /
+# `_mul(` / `_sub(` / `_div(` survives in the body). `%` on `Real` stays boxed
+# (`double` has no C modulo operator), so this is a pure `+ - * /` chain.
+#
+#   $ kai run examples/perceus/unbox_phase2_arith_real.kai
+#   14
+
+fn arith_inner_loop_real() : Real {
+  let a = 1.5 + 2.5
+  let b = a * 7.0
+  let c = b - a
+  let s = a + b + c
+  s / 4.0
+}
+
+fn main() {
+  print(real_to_string(arith_inner_loop_real()))
+}

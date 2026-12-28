@@ -1,0 +1,4 @@
+# Negative fixture: the lexer rejects a regex sigil that hits a newline before
+# the closing delimiter; patterns are single-line only, like string literals.
+
+type Bad = String where matches ~r/oops

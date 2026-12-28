@@ -1,0 +1,11 @@
+# Mixing a statement (`let`) with `case` arms in one fn body block is rejected at
+# parse time. A block is all statements or all arms; stmt-mode is entered by the
+# first significant token (`let`), so the trailing `case` gets the diagnostic.
+
+fn bad(n: Int) : Int {
+  let cache = 1
+  case 0 -> cache
+  case _ -> n + cache
+}
+
+fn main() : Int = 0

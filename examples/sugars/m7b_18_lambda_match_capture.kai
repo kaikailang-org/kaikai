@@ -1,0 +1,11 @@
+# Match-arm pattern bindings in a lambda body are bound, not captured.
+
+fn main() : Int {
+  let head_or_zero = xs => match xs {
+    [] -> 0
+    [h, ..._t] -> h
+  }
+  let r = head_or_zero([42, 7, 3])
+  assert r == 42
+  0
+}

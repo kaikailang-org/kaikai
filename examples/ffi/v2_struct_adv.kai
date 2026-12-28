@@ -1,0 +1,56 @@
+# Struct-by-value FFI edge cases the basic fixture does not cover:
+# padding between mismatched-width fields, return-by-value of a >16-byte
+# struct (the SysV/AAPCS sret threshold), and a nested struct. Native
+# must marshal each identically to the C oracle. Linked against
+# examples/ffi/v2_struct_adv_shim.c.
+
+extern "C" type Padded = { a: U8, b: U32 }
+
+extern "C" type Big = { x: I32, y: I32, z: I32, w: I32, v: I32 }
+
+extern "C" type Point = { px: F32, py: F32 }
+
+extern "C" type Rect = { tl: Point, br: Point }
+
+extern "C"("padded_sum") fn padded_sum(p: Padded) : Int / Ffi
+
+extern "C"("make_big") fn make_big(seed: I32) : Big / Ffi
+
+extern "C"("big_sum") fn big_sum(b: Big) : Int / Ffi
+
+extern "C"("rect_area") fn rect_area(r: Rect) : F32 / Ffi
+
+extern "C"("make_rect") fn make_rect(s: F32) : Rect / Ffi
+
+extern "C" type Pair64 = { x: I64, y: I64 }
+
+extern "C" type Triple = { x: F32, y: F32, z: F32 }
+
+# Five integers leave one of the six x86-64 registers, so the pair crosses in
+# memory and the last argument takes that register.
+extern "C" fn after_five(a: Int, b: Int, c: Int, d: Int, e: Int, p: Pair64, z: Int) : Int / Ffi
+
+extern "C" fn after_seven(
+  a: Real,
+  b: Real,
+  c: Real,
+  d: Real,
+  e: Real,
+  f: Real,
+  g: Real,
+  p: Triple,
+  z: Real
+) : Int / Ffi
+
+fn main() : Unit / Console + Ffi {
+  print(int_to_string(padded_sum(Padded { a: 5, b: 1000 })))  # 1005
+  let big = make_big(10)
+  print(int_to_string(big_sum(big)))  # 10+11+12+13+14 = 60
+  let r = Rect { tl: Point { px: 0.0, py: 0.0 }, br: Point { px: 3.0, py: 4.0 } }
+  print(int_to_string(real_to_int(rect_area(r))))  # 12
+  let r2 = make_rect(2.0)
+  print(int_to_string(real_to_int(rect_area(r2))))  # 2*2 area = 4
+  print(int_to_string(after_five(1, 2, 3, 4, 5, Pair64 { x: 100, y: 200 }, 7)))
+  let rp = Triple { x: 10.0, y: 20.0, z: 30.0 }
+  print(int_to_string(after_seven(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, rp, 8.0)))
+}

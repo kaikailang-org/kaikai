@@ -1,0 +1,454 @@
+#[doc("""
+The apex of the compiler pipeline: `compile_req` runs every pass in
+order for one input and `run` dispatches a parsed command line to it.
+""")]
+
+import compiler.diag
+import compiler.ast_decl
+import compiler.driver_load
+import compiler.driver_scope
+import compiler.driver_kinds
+import compiler.driver_lower
+import compiler.driver_solve
+import compiler.driver_mono
+import compiler.driver_emit
+import compiler.driver_dump
+import compiler.site_ids
+import compiler.util
+import compiler.symtab
+import compiler.resolve_program
+import compiler.symtab_test
+import compiler.builtins_test
+import compiler.verdicts
+import compiler.user_cache
+import compiler.driver_cli
+import compiler.cover
+import compiler.modules_paths
+import compiler.edition
+import compiler.driver_policy
+import compiler.driver_modes
+import compiler.driver_backend
+import compiler.driver_core_load
+import compiler.pass_clock
+
+fn compile_req(req: Req) : Int / Console + File + Mutable + PassClock + Env = match pass_tick(
+  "open",
+  stage_open(req)
+) {
+  Halt(code) -> code
+  Go(opened) -> {
+    let loaded = pass_tick("load", stage_load(req, opened))
+    match st_clashes(loaded.loaded.tab0) {
+      [] -> compile_cut(req, loaded)
+      clashes -> report_symbol_clashes(clashes)
+    }
+  }
+}
+
+fn compile_cut(req: Req, loaded: Loaded) : Int / Console + File + Mutable + PassClock + Env {
+  let cut = pass_tick("precut", stage_precut(req, loaded))
+  let tabled = pass_tick("tables", stage_tables(req, cut))
+  let scoped = pass_tick("scope", stage_scope(req, tabled))
+  compile_front(req, pass_tick("access", stage_access(req, scoped)))
+}
+
+fn report_symbol_clashes(clashes: [String]) : Int / Console + File {
+  each(
+    clashes,
+    c => render_diag(
+      mk_diag(
+        SevError,
+        "",
+        0,
+        0,
+        concat_all(["declarations ", c, " derive the same identity; rename one of them"]),
+        []
+      )
+    )
+  )
+  1
+}
+
+fn compile_front(req: Req, accessed: Accessed) : Int / Console + File + Mutable + PassClock + Env {
+  let kinded = pass_tick("kinds", stage_kinds(req, accessed))
+  match req.mode {
+    MListChecks(label) -> {
+      print_lines(tlist_records("check", label, kinded.kinded.merged))
+      if vd_failed([kinded.tablesrun.import_resolve_vd]) { 1 } else { 0 }
+    }
+    _ -> match pass_tick("alias", stage_alias(req, kinded)) {
+      Halt(code) -> code
+      Go(aliased) -> compile_lower(req, aliased)
+    }
+  }
+}
+
+fn compile_lower(req: Req, aliased: Aliased) : Int / Console + File + Mutable + PassClock + Env =
+  match pass_tick("region", stage_region(req, aliased)) {
+    Halt(code) -> code
+    Go(regioned) -> match pass_tick("lower", stage_lower(req, regioned)) {
+      Halt(code) -> code
+      Go(lowered) -> compile_ready(req, pass_tick("ready", stage_ready(req, lowered)))
+    }
+  }
+
+fn compile_ready(req: Req, ready: Ready) : Int / Console + File + Mutable + PassClock + Env =
+  if is_dump_mode(req.mode) and dump_cut(req.mode) == CutReady {
+    run_dump_ready(req, ready)
+  } else {
+    let stamped = pass_tick("stamp", stage_stamp(req, ready))
+    if is_dump_mode(req.mode) and dump_cut(req.mode) == CutStamp {
+      run_dump_stamp(req, stamped)
+    } else {
+      compile_solved(req, pass_tick("solve", stage_solve(req, stamped)))
+    }
+  }
+
+fn compile_solved(req: Req, flow: Flow[Solved]) : Int / Console + File + Mutable + PassClock + Env =
+  match flow {
+    Halt(code) -> code
+    Go(solved) -> match pass_tick("infer", stage_infer(req, solved)) {
+      Halt(code) -> code
+      Go(inferred) -> if is_dump_mode(req.mode) {
+        run_dump_infer(req, inferred)
+      } else {
+        compile_checked(req, inferred)
+      }
+    }
+  }
+
+fn compile_checked(
+  req: Req,
+  inferred: InferRun
+) : Int / Console + File + Mutable + PassClock + Env = match pass_tick(
+  "check",
+  stage_check(req, inferred)
+) {
+  Halt(code) -> code
+  Go(checked) -> compile_mono(req, checked)
+}
+
+fn compile_mono(req: Req, checked: Checked) : Int / Console + File + Mutable + PassClock + Env =
+  match pass_tick("mono", stage_mono(req, checked)) {
+    Halt(code) -> code
+    Go(monoed) -> {
+      let unboxed = pass_tick("unbox", stage_unbox(req, monoed))
+      let perceus = pass_tick("perceus", stage_perceus(req, unboxed))
+      match stage_settle(req, monoed, perceus) {
+        Some(cut) -> compile_emit(
+          req,
+          pass_tick("perceus", stage_perceus(req, pass_tick("unbox", stage_unbox(req, cut))))
+        )
+        None -> compile_emit(req, perceus)
+      }
+    }
+  }
+
+fn compile_emit(
+  req: Req,
+  perceus: PerceusRun
+) : Int / Console + File + Mutable + PassClock + Env = match write_ffi_files(req, perceus) {
+  Err(msg) -> {
+    eprint("kaic2: cannot write the FFI header #{req.ffi_out}: #{msg}")
+    1
+  }
+  Ok(_) -> pass_tick("emit", stage_emit(req, perceus))
+}
+
+# Internal batch driver. Loads (lexes + parses) the core module set
+# ONCE and compiles every listed input against that shared
+# `CoresLoaded`, so the core's lex + parse is paid a single time for
+# the whole batch instead of once per file. The per-file typecheck and
+# codegen still run fresh — only the core load is amortised — so each
+# output is byte-identical to a standalone build. Each input's `.c` is
+# written to its paired output (native writes its `.o` to
+# `native_object_path(input)`). Returns the count of inputs that failed
+# to compile; 0 means the whole batch is clean.
+fn run_batch_list(listfile: String, opts: CliOptions) : Int / Console + File + PassClock + Env =
+  match __file_read(listfile) {
+    Err(msg) -> {
+      eprint("kaic2: #{listfile}: #{msg}")
+      1
+    }
+    Ok(content) -> match parse_batch_entries(content) {
+      Err(line) -> {
+        eprint("kaic2: #{listfile}: expected `<input><TAB><output>`, found `#{line}`")
+        2
+      }
+      Ok([]) -> 0
+      Ok(entries) -> match load_core(opts.core_cache.dir, opts.core_cache.stats, "") {
+        None -> 1
+        Some(cores) -> batch_compile_loop(entries, cores, opts, 0)
+      }
+    }
+  }
+
+# Compile each entry against the shared cores. Failures accumulate
+# into `nfail`; a per-file failure is reported but does not abort the
+# batch, so the harness sees every result in one pass.
+fn batch_compile_loop(
+  entries: [BatchEntry],
+  cores: CoresLoaded,
+  opts: CliOptions,
+  nfail: Int
+) : Int / Console + File + PassClock + Env = match entries {
+  [] -> nfail
+  [BE(inp, outp), ...rest] -> {
+    let rc = match __file_read(inp) {
+      Err(msg) -> {
+        eprint("kaic2: #{inp}: #{msg}")
+        1
+      }
+      Ok(src) -> compile_req(batch_req(opts, cores, inp, src, Some(outp)))
+    }
+    let nfail1 = if rc == 0 { nfail } else { nfail + 1 }
+    batch_compile_loop(rest, cores, opts, nfail1)
+  }
+}
+
+# One input of a list compiled against `cores`, with none of the flags that belong to a single root.
+fn batch_req(
+  opts: CliOptions,
+  cores: CoresLoaded,
+  path: String,
+  src: String,
+  out: Option[String]
+) : Req = match cores {
+  PLS(pds, pmods, psegs, prows) -> Req {
+    path: path,
+    mode: opts.mode,
+    backend: opts.backend,
+    strict_holes: opts.strict_holes,
+    search_paths: opts.search_paths,
+    pkg_roots: opts.pkg_roots,
+    src: src,
+    core_decls: pds,
+    core_mods: pmods,
+    core_segs: psegs,
+    core_rows: prows,
+    package_name: opts.package_name,
+    unstable_optins: opts.unstable_optins,
+    edition: opts.edition,
+    target: opts.target,
+    user_cache: opts.user_cache,
+    batch_out: out,
+    core_cache: opts.core_cache,
+    test_roots: [],
+    test_own: [],
+    cover: cover_none(),
+    test_plan: "",
+    law_checks: opts.law_checks,
+    kir_verify: "",
+    inputs_out: "",
+    ffi_out: "",
+    quiet: false
+  }
+}
+
+# `--list-coverable` stops at the parse, which reads no core module. The
+# first file that does not parse ends the listing.
+fn run_list_coverable(
+  listfile: String,
+  opts: CliOptions
+) : Int / Console + File + PassClock + Env = match __file_read(listfile) {
+  Err(msg) -> {
+    eprint("kaic2: #{listfile}: #{msg}")
+    1
+  }
+  Ok(content) -> list_coverable_loop(filter(string_split(content, "\n"), f => f != ""), opts)
+}
+
+fn list_coverable_loop(
+  files: [String],
+  opts: CliOptions
+) : Int / Console + File + PassClock + Env = match files {
+  [] -> 0
+  [f, ...rest] -> match __file_read(f) {
+    Err(msg) -> {
+      eprint("kaic2: #{f}: #{msg}")
+      1
+    }
+    Ok(src) -> match compile_req(batch_req(opts, PLS([], [], [], []), f, src, None)) {
+      0 -> list_coverable_loop(rest, opts)
+      rc -> rc
+    }
+  }
+}
+
+pub fn run(opts: CliOptions) : Int / Console + File + PassClock + Env =
+  if opts.user_cache and opts.core_cache.proj_dir == "" {
+    eprint("kaic2: --user-cache requires --user-cache-dir <dir>")
+    2
+  } else {
+    run_mode(opts)
+  }
+
+fn run_mode(opts: CliOptions) : Int / Console + File + PassClock + Env {
+  match opts.mode {
+    MHelp -> {
+      usage()
+      0
+    }
+    MUsageError -> {
+      usage()
+      2
+    }
+    MVersion -> {
+      print("kaic2 stage 2 (self-hosted)")
+      0
+    }
+    MBackendTag -> {
+      print(llvm_backend_tag())
+      0
+    }
+    MBuiltinsDocJson -> dump_builtins_doc_json()
+    MCacheRoundtrip -> with_source_path(
+      opts,
+      "--cache-roundtrip-test",
+      "a source .kai file",
+      p => cache_roundtrip_file(p)
+    )
+    MResolveSymSelftest -> selftest_exit(resolve_sym_selftest())
+    MBuiltinNames -> {
+      write_stdout(builtin_names_report())
+      0
+    }
+    MKaiBuiltins -> run_kai_builtins()
+    MBuiltinTable -> run_builtin_table()
+    MSymtabSelftest -> selftest_exit(symtab_selftest())
+    MGuardInputs -> guard_listing(opts, false)
+    MGuardInterfaces -> guard_listing(opts, true)
+    MGuardCoreInputs -> {
+      print_lines(uc_core_input_files(core_module_paths(), opts.search_paths))
+      0
+    }
+    MBatchList ->
+      with_source_path(opts, "--batch-list", "a list-file argument", lf => run_batch_list(lf, opts))
+    MListCoverable -> with_source_path(
+      opts,
+      "--list-coverable",
+      "a list-file argument",
+      lf => run_list_coverable(lf, opts)
+    )
+    _ -> match opts.path {
+      None -> {
+        usage()
+        2
+      }
+      Some(p) -> compile_path(opts, p)
+    }
+  }
+}
+
+fn with_source_path(
+  opts: CliOptions,
+  flag: String,
+  what: String,
+  k: (String) -> Int / Stdout + Stderr + Stdin + File + PassClock + Env
+) : Int / Console + File + PassClock + Env =
+  match opts.path {
+    None -> {
+      eprint("kaic2: #{flag} requires #{what}")
+      2
+    }
+    Some(p) -> k(p)
+  }
+
+fn selftest_exit(r: String) : Int / Console {
+  print(r)
+  match char_at(r, 0) {
+    Some('O') -> 0
+    _ -> 1
+  }
+}
+
+fn run_kai_builtins() : Int / Console + File =
+  match load_core_files(kai_builtin_module_paths(), [], [], [], []) {
+    Some(PLS(ds, _, _, rows)) -> {
+      write_stdout(
+        string_join(map(kai_builtin_manifest(ds, st_of_entries(rows)), l => cat2(l, "\n")), "")
+      )
+      0
+    }
+    None -> 1
+  }
+
+fn run_builtin_table() : Int / Console {
+  let r = builtin_table_report()
+  match char_at(r, 0) {
+    Some('F') -> {
+      eprint(r)
+      1
+    }
+    _ -> {
+      write_stdout(r)
+      0
+    }
+  }
+}
+
+# The core module set (core/* + protocols + effects + array) is loaded
+# automatically from the compile-time `stdlib_path()`: every program
+# receives core, and rebuilding with another KAI_STDLIB_PATH swaps which
+# stdlib feeds the compiler. The core cache directory comes from
+# `--core-cache-dir` (shared, bin/kai-resolved).
+#
+# A core file compiled as the root is its own module: the core load leaves it out, and
+# no core artifact is read or written, since the core set at hand is not the whole one.
+fn compile_path(opts: CliOptions, p: String) : Int / Console + File + PassClock + Env {
+  let core_root = is_core_file(p)
+  let cc = if core_root {
+    CoreCacheOpt {
+      ...cc_opt_off(),
+      nmod_dir: opts.core_cache.nmod_dir,
+      object_env: opts.core_cache.object_env
+    }
+  } else {
+    opts.core_cache
+  }
+  let _tick = pass_tick("start", p)
+  let cache_dir = if core_root { "" } else { opts.core_cache.dir }
+  let user_cache = opts.user_cache and (not core_root)
+  match pass_tick("core", load_core(cache_dir, cc.stats, p)) {
+    None -> 1
+    Some(PLS(pds, pmods, psegs, prows)) -> match __file_read(p) {
+      Ok(src) -> close_front(
+        opts.mode,
+        p,
+        compile_req(Req {
+          path: p,
+          mode: opts.mode,
+          backend: opts.backend,
+          strict_holes: opts.strict_holes,
+          search_paths: opts.search_paths,
+          pkg_roots: opts.pkg_roots,
+          src: src,
+          core_decls: pds,
+          core_mods: pmods,
+          core_segs: psegs,
+          core_rows: prows,
+          package_name: opts.package_name,
+          unstable_optins: opts.unstable_optins,
+          edition: opts.edition,
+          target: opts.target,
+          user_cache: user_cache,
+          batch_out: None,
+          core_cache: cc,
+          test_roots: opts.test_roots,
+          test_own: opts.test_own,
+          cover: opts.cover,
+          test_plan: opts.test_plan,
+          law_checks: opts.law_checks,
+          kir_verify: opts.kir_verify,
+          inputs_out: opts.inputs_out,
+          ffi_out: opts.ffi_out,
+          quiet: false
+        })
+      )
+      Err(msg) -> {
+        eprint("kaic2: #{p}: #{msg}")
+        1
+      }
+    }
+  }
+}

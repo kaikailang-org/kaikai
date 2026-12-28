@@ -1,0 +1,25 @@
+# Polymorphic Writer helper with a lambda body. Writer has no default handler:
+# the lambda body's row is `/ Writer[Int]`, which unifies with the helper, and
+# its handler harvests the accumulated log via `return`.
+
+pub fn with_writer[w](body: () -> Unit / Writer[w]) : [w] {
+  handle {
+    body()
+  } with Writer[w]([]) {
+    tell(w, resume) -> resume((), list_append(log, [w]))
+    return(x) -> {
+      let _ = x
+      log
+    }
+  }
+}
+
+fn main() : Int {
+  let log = with_writer {
+    Writer.tell(1)
+    Writer.tell(2)
+    Writer.tell(3)
+  }
+  assert list_length(log) == 3
+  0
+}

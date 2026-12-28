@@ -1,0 +1,15 @@
+# IndexLhs allows `Ident.field…[i] := v`: the base of `[i]` may be any number of
+# `.`-chained field accesses rooted at a named binding, so `cfg.scores[i]` is
+# legal and only a chain ending in a call is rejected.
+
+type Cfg = { scores: Array[Int] }
+
+fn main() : Unit / Console + Mutable {
+  let cfg = Cfg { scores: array_make(3, 0) }
+  cfg.scores[0] := 7
+  cfg.scores[1] := 11
+  cfg.scores[2] := 13
+  print(int_to_string(cfg.scores[0]))
+  print(int_to_string(cfg.scores[1]))
+  print(int_to_string(cfg.scores[2]))
+}

@@ -1,0 +1,26 @@
+# Negative: passing a dimensioned `Real<u>` to a function expecting plain `Real`
+# is a type error, so units are never lost silently. `real_to_string` is
+# `(Real) -> String`, which `m : Real<USD>` cannot match; the positive companion
+# `m12_6_uom_refinement_show` uses `show(m)`.
+#
+# Also pins refinement + UoM composition at the type level
+# (`Real<USD> where >= 0.0`): it parses and canonicalises through `dim_collapse`.
+
+unit USD
+
+fn id_money(m: Real<USD> where >= 0.0) : Real<USD> where >= 0.0 = m
+
+type Account = {
+  id: Int,
+  balance: Real<USD> where self >= 0.0
+}
+
+fn make(id: Int, balance: Real<USD>) : Account =
+  Account { id: id, balance: balance }
+
+fn main() : Unit / Stdout {
+  let a = make(1, 100.0<USD>)
+  let m = id_money(50.0<USD>)
+  Stdout.print("acct=#{int_to_string(a.id)}")
+  Stdout.print("paid=#{real_to_string(m)} USD")
+}

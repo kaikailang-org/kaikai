@@ -1,0 +1,17 @@
+# Every `effect Eff { ops }` declaration emits a typed `Ev<Eff>` struct in the C
+# output. No op call: this only checks that the struct is emitted with the right
+# shape and that the resulting C compiles.
+
+effect Counter {
+  tick() : Unit
+  get() : Int
+}
+
+effect Greeter {
+  hello(name: String) : Unit
+  bye(name: String, count: Int) : Unit
+}
+
+fn main() : Int {
+  0
+}

@@ -1,0 +1,164 @@
+#[doc("The report of a tail call that stays a call: which call, in which function, and why.")]
+
+import compiler.ast_ids
+import compiler.default_wrappers
+import compiler.emit_shared_syms
+import compiler.infer_index
+import compiler.kir
+import compiler.kir_syms
+import compiler.scc
+import compiler.symtab
+import compiler.tail_report
+
+#[doc("A call in tail position that stays a call: the function, the callee's symbol, where, and why.")]
+pub(pkg) type KtMiss = KtMiss(KFn, String, KPos, TailWhy)
+
+#[doc("True when the function of `m` is homed in the module `target`, or in none: a specialisation or a lifted lambda belongs to the code that made it.")]
+pub(pkg) fn kt_homed(m: KtMiss, target: String) : Bool = match m {
+  KtMiss(f, _, _, _) -> match f.mo {
+    Some(h) -> h == target
+    None -> true
+  }
+}
+
+#[doc("Print on stderr each of `misses` that is a call between functions of `kp` on a cycle of direct calls, a function calling itself included: a call between functions that never call back grows no stack.")]
+pub(pkg) fn kt_report(kp: KProgram, nm: KNames, misses: [KtMiss]) : Unit / Console = match misses {
+  [] -> ()
+  _ -> {
+    let nodes = map_indexed(ksym_fns(nm, kp.fns), (i, r) => KrNode { at: i, row: r })
+    let ix = kr_index(nodes)
+    kr_print(misses, kr_recursive(nodes, ix), ix, kp, nm)
+  }
+}
+
+# A function by its place in the program, which is its node in the graph of direct calls.
+type KrNode = { at: Int, row: KSymFn }
+
+# The functions by symbol, and by the symbol of the thunk a closure over a named function is made of.
+type KrIndex = { fns: NameIndex[KrNode], thunks: NameIndex[KrNode] }
+
+# Filled from the last function, so the first of a symbol is the newest in its chain.
+fn kr_index(nodes: [KrNode]) : KrIndex =
+  kr_index_into(list_reverse(nodes), KrIndex { fns: idx_empty(), thunks: idx_empty() })
+
+fn kr_index_into(nodes: [KrNode], ix: KrIndex) : KrIndex = match nodes {
+  [] -> ix
+  [n, ...rest] -> kr_index_into(
+    rest,
+    KrIndex {
+      fns: idx_prepend(ix.fns, n.row.sym, n),
+      thunks: idx_prepend(ix.thunks, c_user_thunk_sym(n.row.sym), n)
+    }
+  )
+}
+
+fn kr_fn(ix: KrIndex, sym: String) : Option[KrNode] =
+  find(idx_chain(ix.fns, sym), n => n.row.sym == sym)
+
+fn kr_thunk(ix: KrIndex, sym: String) : Option[KrNode] =
+  find(idx_chain(ix.thunks, sym), n => c_user_thunk_sym(n.row.sym) == sym)
+
+fn kr_print(
+  misses: [KtMiss],
+  recursive: NameIndex[String],
+  ix: KrIndex,
+  kp: KProgram,
+  nm: KNames
+) : Unit / Console = match misses {
+  [] -> ()
+  [KtMiss(f, callee, pos, why), ...rest] -> {
+    if kr_has(recursive, kfn_sym(nm, f))
+      and (callee == "" or kr_has(recursive, callee))
+      and (not kr_synthetic(kp, ix, f, callee)) {
+      eprint(kr_text(kr_name(kp, f), kr_callee(kp, ix, callee), pos, why))
+    } else {
+      ()
+    }
+    kr_print(rest, recursive, ix, kp, nm)
+  }
+}
+
+fn kr_synthetic(kp: KProgram, ix: KrIndex, f: KFn, callee: String) : Bool =
+  is_default_wrapper(kp.tab, fnid_sym(kfn_fid(f)))
+    or (match kr_fn(ix, callee) {
+      Some(g) -> is_default_wrapper(kp.tab, fnid_sym(kfn_fid(g.row.f)))
+      None -> false
+    })
+
+fn kr_text(caller: String, callee: String, pos: KPos, why: TailWhy) : String = match pos {
+  KAt(l, c) -> tailreport_text(caller, callee, l, c, why)
+  KNoPos -> tailreport_text(caller, callee, 0, 0, why)
+}
+
+# What the user wrote: the declaration a function, specialisation or lifted lambda was made from.
+fn kr_name(kp: KProgram, f: KFn) : String {
+  let s = fnid_sym(kfn_fid(f))
+  if sym_raw(s) < 0 {
+    "an anonymous function"
+  } else {
+    tailreport_declared(
+      sym_name(kp.tab, s),
+      (m, n) => is_some(st_lookup(kp.tab, NCFn, n, st_module_id(m)))
+    )
+  }
+}
+
+fn kr_callee(kp: KProgram, ix: KrIndex, callee: String) : String =
+  if callee == "" {
+    "a closure"
+  } else {
+    match kr_fn(ix, callee) {
+      Some(g) -> string_concat_all(["`", kr_name(kp, g.row.f), "`"])
+      None -> "a function"
+    }
+  }
+
+fn kr_has(syms: NameIndex[String], x: String) : Bool = any(idx_chain(syms, x), y => y == x)
+
+# The symbols of the functions on a cycle. A call through a closure may reach
+# any function a closure is made of: one node past the functions stands for
+# every such call, so the edges grow with the program and not with the
+# product of its indirect calls and its closures.
+fn kr_recursive(nodes: [KrNode], ix: KrIndex) : NameIndex[String] {
+  let hub = list_length(nodes)
+  let edges = flat_map(nodes, n => kr_edges(n, ix, hub))
+  let ring = list_append(
+    flat_map(scc_groups(hub + 1, edges), g => g),
+    flat_map(edges, e => if e.fst == e.snd { [e.fst] } else { [] })
+  )
+  let marks = kr_mark(ring, array_make(hub + 1, false))
+  kr_syms(filter(nodes, n => array_get(marks, n.at)), idx_empty())
+}
+
+fn kr_mark(ats: [Int], marks: Array[Bool]) : Array[Bool] / Mutable = match ats {
+  [] -> marks
+  [i, ...rest] -> kr_mark(rest, array_set(marks, i, true))
+}
+
+fn kr_syms(nodes: [KrNode], acc: NameIndex[String]) : NameIndex[String] = match nodes {
+  [] -> acc
+  [n, ...rest] -> kr_syms(rest, idx_prepend(acc, n.row.sym, n.row.sym))
+}
+
+# A closure stands for a lifted lambda by its symbol, for a named function by its thunk.
+fn kr_target(sym: String, ix: KrIndex) : Option[KrNode] = match kr_fn(ix, sym) {
+  Some(n) -> Some(n)
+  None -> kr_thunk(ix, sym)
+}
+
+fn kr_edges(n: KrNode, ix: KrIndex, hub: Int) : [(Int, Int)] =
+  flat_map(n.row.f.blocks, b => flat_map(b.stmts, s => kr_stmt_edges(n.at, s, ix, hub)))
+
+fn kr_stmt_edges(i: Int, s: KStmt, ix: KrIndex, hub: Int) : [(Int, Int)] = match s {
+  KLet(_, _, KCall(sym, _), _) -> match kr_target(sym, ix) {
+    Some(n) -> [(i, n.at)]
+    None -> []
+  }
+  KLet(_, _, KClosure(sym, _, _), _) -> match kr_target(sym, ix) {
+    Some(n) -> [(i, n.at), (hub, n.at)]
+    None -> []
+  }
+  KLet(_, _, KCallIndirect(_, _), _) -> [(i, hub)]
+  KLet(_, _, KCallIndirectBorrow(_, _), _) -> [(i, hub)]
+  _ -> []
+}

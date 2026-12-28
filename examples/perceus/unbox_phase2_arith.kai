@@ -1,0 +1,19 @@
+# Unboxing fixture: let bindings + arithmetic. The inner integer arithmetic
+# collapses to raw `int64_t` operations (the gate greps the emitted C).
+#
+#   $ kai run examples/perceus/unbox_phase2_arith.kai
+#   42
+
+fn arith_inner_loop() : Int {
+  # The chain starts from raw literals so every binding stays raw
+  # (`int64_t kair_<name>` in the emitted C).
+  let a = 1 + 2
+  let b = a * 7
+  let c = b - a
+  let s = a + b + c
+  s % 100
+}
+
+fn main() {
+  print(int_to_string(arith_inner_loop()))
+}

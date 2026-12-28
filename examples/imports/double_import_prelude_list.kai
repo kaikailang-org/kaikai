@@ -1,0 +1,9 @@
+# `core.list` is already loaded as a core module: importing it explicitly
+# must not emit its symbols twice.
+
+import core.list
+
+fn main() : Unit / Stdout {
+  let xs = [1, 2, 3]
+  Stdout.print(int_to_string(list.length(xs)))
+}

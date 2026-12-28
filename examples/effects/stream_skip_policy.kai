@@ -1,0 +1,47 @@
+# Per-element resume (skip policy): the mocked `read_chunk` faults on its
+# second pull and the `ReadFault` handler resumes `bad_chunk`, so the
+# producer drops the failed chunk and keeps going; the surviving lines
+# (a, b, c) are counted. Without the `resume(())` the same pipeline aborts:
+# the policy is a handler choice, with no change to the stages.
+
+import stream
+
+fn count_lines(path: String) : Int / File + ReadFault =
+  stream.read_lines(path) |> stream.count
+
+fn main() : Int / Stdout {
+  let st = array_make(1, 0)
+  let n = handle {
+    handle {
+      count_lines("x")
+    } with ReadFault {
+      bad_chunk(_m, resume) -> resume(())  # resume = drop the bad chunk, continue
+      open_fault(_m, _resume) -> 0
+    }
+  } with File {
+    open_read(_p, resume) -> resume(Ok(file_handle(1)))
+    read_chunk(_h, _max, resume) -> {
+      let i = st[0]
+      st[0] := i + 1
+      if i == 0 {
+        resume(Ok("a\nb\n"))
+      } else {
+        if i == 1 {
+          resume(Err("transient read error"))
+        } else {
+          if i == 2 {
+            resume(Ok("c\n"))
+          } else {
+            resume(Ok(""))
+          }
+        }
+      }
+    }
+    close_file(_h, resume) -> resume(())
+    open_write(_p, resume) -> resume(Err("no write"))
+    write_chunk(_h, _d, resume) -> resume(Err("no write"))
+    return(x) -> x
+  }
+  Stdout.print("skip count=#{int_to_string(n)}\n")
+  0
+}

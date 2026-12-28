@@ -1,0 +1,27 @@
+# A variant REAL slot bound in a match arm and consumed by the arm body
+# (`real_to_string` decrefs its argument) must be safe on the native backend:
+# the later scrutinee drop must not release it a second time. The gate builds
+# this NATIVE under ASAN + no-cell-pool; the `.out.expected` golden gates
+# output parity on both backends.
+
+type Node = ERealN(Real, String) | EIntN(Int)
+
+# Consumes the Real binder `r` with a consuming builtin.
+fn render(x: Node) : String = match x {
+  ERealN(r, _) -> real_to_string(r)
+  EIntN(n) -> int_to_string(n)
+}
+
+fn loop_render(xs: [Node], acc: Int) : Int = match xs {
+  [] -> acc
+  [x, ...rest] -> loop_render(rest, acc + string_length(render(x)))
+}
+
+fn build(n: Int, acc: [Node]) : [Node] =
+  if n <= 0 { acc } else { build(n - 1, [ERealN(3.14, "3.14"), ...acc]) }
+
+fn main() : Int / Stdout {
+  let total = loop_render(build(2000, []), 0)
+  Stdout.print("total=#{total}")
+  0
+}

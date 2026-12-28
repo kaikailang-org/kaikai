@@ -1,0 +1,24 @@
+# A zero-arg fn with a self-tail call must compile: the TCO rewrite has no
+# params to rebind. `round_n` terminates through a `State[Int]` handler it
+# decrements, keeping its signature zero-arg.
+
+fn round_n() : Unit / Console + State[Int] {
+  let n = State.get()
+  if n <= 0 {
+    ()
+  } else {
+    print("tick")
+    State.set(n - 1)
+    round_n()
+  }
+}
+
+fn main() : Unit / Console {
+  handle {
+    round_n()
+  } with State[Int](3) {
+    get(resume) -> resume(state)
+    set(v, resume) -> resume((), v)
+    return(x) -> x
+  }
+}

@@ -1,0 +1,9 @@
+# Calls a `pub extern "C" fn` imported from a sibling module. The emitted C call
+# resolves to the bare `abs` symbol from libc, not to a `kai_myffi__abs`
+# qualified form.
+
+import myffi
+
+fn main() : Unit / Console + Ffi {
+  print(int_to_string(myffi.abs(0 - 7)))
+}

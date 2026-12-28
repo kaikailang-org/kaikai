@@ -1,0 +1,26 @@
+# Native `==` dispatch over a recursively traversed, SHARED list.
+#
+# `mycontains` is OWNED in its scrutinee (the caller dups the list before each
+# call) and self-tail-recurses on `tail`, so the head/tail alias binds must
+# incref: otherwise the next level's exit drop frees a still-shared cell.
+#
+# `xs` is traversed THREE times (c1/c2/c3) so its tail cells are shared across
+# calls. The `[String]` variant exercises a HEAP head binder (an Int head is a
+# tagged immortal, which would hide a missing incref).
+
+fn mycontains(xs: [a], x: a) : Bool = match xs {
+  [] -> false
+  [h, ...t] -> if h == x { true } else { mycontains(t, x) }
+}
+
+fn main() : Unit / Stdout {
+  let xs = [1, 2, 3]
+  Stdout.print("c1: #{mycontains(xs, 1)}")
+  Stdout.print("c2: #{mycontains(xs, 2)}")
+  Stdout.print("c3: #{mycontains(xs, 3)}")
+
+  let ss = ["foo", "bar", "baz"]
+  Stdout.print("s1: #{mycontains(ss, "foo")}")
+  Stdout.print("s2: #{mycontains(ss, "baz")}")
+  Stdout.print("s3: #{mycontains(ss, "nope")}")
+}

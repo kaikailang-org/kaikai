@@ -1,0 +1,9 @@
+# The `as` form requires a sub-pattern: a bare `name as` is rejected at parse
+# time.
+
+fn main() : Int {
+  match 1 {
+    x as -> 0
+    _    -> 1
+  }
+}
