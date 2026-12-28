@@ -1,0 +1,18 @@
+# The region-brand walker descends into user-defined sum-type constructor
+# payloads: it substitutes the type's tparams into each variant's payload
+# TypeExpr and recurses, so `type Boxed = Wrap(Fiber[Int])` cannot be returned.
+# The diagnostic cites the constructor + sum type that smuggles the handle out.
+
+import spawn
+
+type Boxed = Wrap(Fiber[Int])
+
+fn worker() : Int = 7
+
+fn risky() : Boxed / Spawn = Wrap(spawn.spawn(worker))
+
+fn main() : Int / Console + Spawn {
+  let _ = risky()
+  Stdout.print("never reaches here")
+  0
+}

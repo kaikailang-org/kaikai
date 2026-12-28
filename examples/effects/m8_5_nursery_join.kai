@@ -1,0 +1,18 @@
+# `nursery { n -> ... }` scopes a structured-concurrency block with a cap binder
+# `n` for the spawn ops. Two child fibers each compute a value, and the block's
+# value is their sum; `n.await(f)` parks the caller until the child completes.
+# Every `n.<spawn|await|...>` is rewritten to the corresponding `Spawn.<op>`.
+
+import spawn
+
+fn task1() : Int = 11
+
+fn task2() : Int = 22
+
+fn main() : Int / Console + Spawn {
+  let total = nursery { n ->
+    n.await(n.spawn(task1)) + n.await(n.spawn(task2))
+  }
+  Stdout.print(int_to_string(total))
+  0
+}

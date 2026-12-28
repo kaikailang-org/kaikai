@@ -1,0 +1,6 @@
+# Negative fixture: malformed hex literal must be rejected by the lexer.
+
+fn main() : Unit / Console {
+  let x = 0xZZ
+  print(int_to_string(x))
+}

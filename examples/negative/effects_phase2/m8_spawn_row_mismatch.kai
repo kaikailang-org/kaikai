@@ -1,0 +1,8 @@
+# Negative fixture: `Spawn.spawn`'s thunk parameter is typed as a
+# function, so a bare `Int` argument is rejected with a function-shape
+# mismatch.
+
+fn main() : Int / Spawn {
+  let f = Spawn.spawn(42)
+  Spawn.await(f)
+}

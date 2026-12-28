@@ -1,0 +1,5 @@
+# `auth` exports a status type whose variants are reached through the
+# qualified expression `auth.Active(...)` and the qualified pattern
+# `auth.Active(...) -> ...`.
+
+pub type AuthStatus = Active | Suspended

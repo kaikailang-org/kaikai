@@ -1,0 +1,5 @@
+# A nullary variant takes no parentheses: `X()` is rejected.
+
+type Evidence = IdenticalBytecode()
+
+fn main() : Int = 0

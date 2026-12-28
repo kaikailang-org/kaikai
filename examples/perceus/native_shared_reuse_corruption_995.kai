@@ -1,0 +1,39 @@
+# Reuse-in-place must not mutate a node whose original binding is still live:
+# when a rebuild threads a kept scrutinee child through a recursive call
+# (`Node(inc(l), inc(r))`), a shared donor increfs the child BEFORE the
+# consuming call; a unique donor moves it. Binary tree and linear list must
+# both print orig=3.
+
+type Tree = Leaf(Int) | Node(Tree, Tree)
+
+fn tinc(t: Tree) : Tree {
+  case Leaf(n) -> Leaf(n + 1)
+  case Node(l, r) -> Node(tinc(l), tinc(r))
+}
+
+fn ttotal(t: Tree) : Int {
+  case Leaf(n) -> n
+  case Node(l, r) -> ttotal(l) + ttotal(r)
+}
+
+type Seq = SNil | SCons(Int, Seq)
+
+fn sinc(xs: Seq) : Seq {
+  case SNil -> SNil
+  case SCons(h, t) -> SCons(h + 1, sinc(t))
+}
+
+fn ssum(xs: Seq) : Int {
+  case SNil -> 0
+  case SCons(h, t) -> h + ssum(t)
+}
+
+fn main() : Int / Stdout {
+  let t = Node(Leaf(1), Leaf(2))
+  let t2 = tinc(t)
+  Stdout.print("tree orig=#{int_to_string(ttotal(t))} new=#{int_to_string(ttotal(t2))}")
+  let xs = SCons(1, SCons(2, SNil))
+  let ys = sinc(xs)
+  Stdout.print("list orig=#{int_to_string(ssum(xs))} new=#{int_to_string(ssum(ys))}")
+  0
+}

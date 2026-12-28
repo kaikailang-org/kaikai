@@ -1,0 +1,22 @@
+# Arm order must not matter: the annotated return type drives the
+# upcast, here with the wider arm first.
+
+type ErrorA = NoDefinida(String)
+
+type ErrorB = | DivCero
+
+type ErrorAB = ErrorA | ErrorB
+
+fn classify(xs: [Real]) : Result[Real, ErrorAB] =
+  match xs {
+    [v, ...rest] -> Ok(v)
+    [] -> Err(NoDefinida("empty"))
+  }
+
+fn main() : Int / Stdout {
+  match classify([]) {
+    Ok(_) -> Stdout.print("ok")
+    Err(_) -> Stdout.print("err")
+  }
+  0
+}

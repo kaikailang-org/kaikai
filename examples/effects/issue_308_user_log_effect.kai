@@ -1,0 +1,20 @@
+# A user-declared `effect Log` shadows the stdlib `Log` effect: default-handler
+# wiring is skipped for any effect whose decl is user-supplied (line/col != 0),
+# since the stdlib wiring does not fit the user's `EvLog`.
+effect Log {
+  log(msg: String) : Unit
+}
+
+fn greet(name: String) : Unit / Log = Log.log("hello, " ++ name)
+
+fn main() : Unit / Stdout {
+  handle {
+    greet("kaikai")
+    greet("world")
+  } with Log {
+    log(msg, resume) -> {
+      Stdout.print("[INFO] " ++ msg)
+      resume(())
+    }
+  }
+}

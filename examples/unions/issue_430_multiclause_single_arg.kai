@@ -1,0 +1,21 @@
+# A single-argument multi-clause body desugars to a bare `match` over
+# the parameter and goes through `check_match`.
+
+type ErrorA = Tag1(String)
+
+type ErrorB = | Tag2
+
+type ErrorAB = ErrorA | ErrorB
+
+fn classify(n: Int) : Result[Int, ErrorAB] {
+  case 0 -> Err(Tag1("zero"))
+  case x -> Ok(x)
+}
+
+fn main() : Int / Stdout {
+  match classify(0) {
+    Ok(_) -> Stdout.print("ok")
+    Err(_) -> Stdout.print("err")
+  }
+  0
+}

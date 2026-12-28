@@ -1,0 +1,10 @@
+# Regression guard for `|>` (apply pipe): it does NOT use the head-owner
+# dispatch table — it is pure syntactic rewriting of `x |> f(args)` to
+# `f(x, args)`.
+
+fn show(n: Int) : String = int_to_string(n)
+
+fn main() : Unit / Console {
+  let s = 42 |> show
+  print(s)
+}

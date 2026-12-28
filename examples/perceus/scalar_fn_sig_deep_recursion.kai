@@ -1,0 +1,16 @@
+# Scalar (unboxed) function signatures on both backends: `deep` is a UFn
+# (`Int -> Int`, no effects, no tparams). The recursion is deliberately
+# non-tail (`+ 1` after the call) so TCO cannot fold it and every frame is
+# real; C and native must agree on the result (tools/test-backend-parity.sh).
+fn deep(n: Int) : Int {
+  if n == 0 {
+    0
+  } else {
+    deep(n - 1) + 1
+  }
+}
+
+fn main() : Int / Console {
+  print(int_to_string(deep(200000)))
+  0
+}

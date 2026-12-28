@@ -1,0 +1,12 @@
+# `import loop` resolves through the `--path` that `bin/kai run` passes: the
+# module is not auto-loaded. Only the dev tree's layout is exercised here.
+
+import loop
+
+fn main() : Unit / Console {
+  var i := 3
+  until { i == 0 } {
+    print(int_to_string(i))
+    i := i - 1
+  }
+}

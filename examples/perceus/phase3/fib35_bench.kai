@@ -1,0 +1,23 @@
+# Unboxing benchmark — fib(35).
+#
+# This is the canonical "function call boundary" benchmark. The
+# tree-recursive Fibonacci spends almost all its time in
+# `fib(n - 1) + fib(n - 2)` with no other work; whatever the
+# call boundary costs dominates wall-clock entirely.
+#
+# The recursive call passes and returns raw `int64_t` (target: ≤ 3.3× C).
+#
+# Companion: `fib35_bench_c.c`.
+
+fn fib(n: Int) : Int {
+  if n < 2 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+fn main() {
+  let r = fib(35)
+  print(int_to_string(r))
+}

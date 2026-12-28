@@ -1,0 +1,310 @@
+#[doc("`kai test`: compile the entry and every test file with `--test`, run them, aggregate the status; `./...` walks every package below.")]
+
+import os.env
+import cli_blocks
+import cli_caches
+import cli_compile
+import cli_err
+import cli_fs
+import cli_group
+import cli_manifest
+import cli_proc
+import cli_suite
+import cli_sys
+import cli_test_coverage
+import cli_test_help
+import cli_plan
+import cli_toolchain
+
+# `--json` and `--only` shape how the runners report and what they run, not how they compile; `jobs` 0 is one per CPU, capped by memory.
+type TestOpts = {
+  json: Bool,
+  coverage: Bool,
+  list: Bool,
+  deps: Bool,
+  only: [String],
+  backend: String,
+  jobs: Int,
+  extra: [String],
+  help: Bool
+}
+
+fn ask(o: TestOpts) : Ask = cli_suite.Ask { json: o.json, only: o.only, jobs: o.jobs }
+
+fn add_only(o: TestOpts, v: String) : TestOpts = TestOpts { ...o, only: o.only ++ [v] }
+
+fn with_backend(o: TestOpts, v: String) : Result[TestOpts, Int] / Stderr =
+  cli_compile.backend_name(v) | (b => TestOpts { ...o, backend: b })
+
+const LIST_ENV : String = "KAI_TEST_LIST"
+
+const DEPS_ENV : String = "KAI_TEST_DEPS"
+
+const VALUED : [String] = ["--only", "--backend", "-j", "--jobs"]
+
+fn valued(o: TestOpts, flag: String, v: String) : Result[TestOpts, Int] / Stderr =
+  match flag {
+    "--only" -> Ok(add_only(o, v))
+    "--backend" -> with_backend(o, v)
+    _ -> cli_suite.job_count(v) | (n => TestOpts { ...o, jobs: n })
+  }
+
+# The options, wherever they sit, and the specs; what follows `--` is all specs.
+fn parse(
+  args: [String],
+  o: TestOpts,
+  specs: [String]
+) : Result[(TestOpts, [String]), Int] / Stderr =
+  match args {
+    [] -> Ok((o, specs))
+    [a, ..._] if a == "-h" or a == "--help" -> Ok((TestOpts { ...o, help: true }, []))
+    ["--json", ...rest] -> parse(rest, TestOpts { ...o, json: true }, specs)
+    ["--coverage", ...rest] -> parse(rest, TestOpts { ...o, coverage: true }, specs)
+    ["--list", ...rest] -> parse(rest, TestOpts { ...o, list: true }, specs)
+    ["--deps", ...rest] -> parse(rest, TestOpts { ...o, deps: true }, specs)
+    [a] if VALUED |> contains(a) -> cli_err.die(cli_suite.missing("test", a))
+    [a, v, ...rest] if VALUED |> contains(a) -> parse(rest, valued(o, a, v)!, specs)
+    ["--", ...rest] -> Ok((o, specs ++ rest))
+    [a, ...rest] if cli_suite.split_valued(VALUED, a) != [a] ->
+      parse(cli_suite.split_valued(VALUED, a) ++ rest, o, specs)
+    [a, ...rest] if string.starts_with(a, "-") ->
+      parse(rest, TestOpts { ...o, extra: o.extra ++ [a] }, specs)
+    [a, ...rest] -> parse(rest, o, specs ++ [a])
+  }
+
+fn label_of(dir: String) : String / File + Ffi =
+  match cli_manifest.package_name(dir) {
+    Some(n) -> "#{n} (#{dir})"
+    None -> dir
+  }
+
+# Visit one package: `(ran, failed)` so far, updated. The run inherits the walk's selection and logs.
+fn visit(
+  t: Toolchain,
+  flags: [String],
+  acc: (Int, Bool),
+  dir: String
+) : (Int, Bool) / Stderr + File + Ffi {
+  let label = label_of(dir)
+  let rel = cli_manifest.entry(dir)
+  if cli_sys.pending_signal() != 0 {
+    acc
+  } else if (not cli_sys.is_file("#{dir}/#{rel}")) and list.is_empty(cli_blocks.test_files(dir)) {
+    Stderr.eprint("== kai test SKIP #{label} (no #{rel}, no *_test.kai)")
+    acc
+  } else {
+    Stderr.eprint("== kai test #{label}")
+    let pkg = string.drop_prefix(dir, "./") ?? dir
+    let here = if pkg == "." { cli_sys.cwd() } else { "#{cli_sys.cwd()}/#{pkg}" }
+    # `PWD` keeps the walk's spelling of the cwd, so absolute paths the run reports strip as the walk's do.
+    let rc = cli_proc.run(["#{t.layout.root}/bin/kai", "test", ...flags], cli_proc.Spawn {
+      ...cli_proc.inherit(),
+      dir: dir,
+      set: [("KAI_TEST_PACKAGE", pkg), ("PWD", here)]
+    })
+    if rc != 0 { Stderr.eprint("== FAIL #{label}") }
+    let next = (acc.fst + 1, acc.snd or rc != 0)
+    next
+  }
+}
+
+# `kai test ./...`: every directory below the cwd carrying a kai.toml, each in its own `kai test`; one verdict over them all.
+fn recursive(
+  t: Toolchain,
+  o: TestOpts,
+  flags: [String],
+  logs: (String, String),
+  tmp: String
+) : Int / Stdout + Stderr + Env + File + Ffi {
+  let here = cli_sys.cwd()
+  let dirs = dir_walk(".")
+    |? (p => cli_fs.basename(p) == "kai.toml")
+    |> list.sort
+    | (p => cli_fs.dirname(p))
+  if list.is_empty(dirs) {
+    Stderr.eprint("kai: no kai.toml found under #{here}")
+    1
+  } else {
+    let ran = dirs |> list.foldl((0, false), (acc, d) => visit(t, flags, acc, d))
+    walked(t, o, logs, here, ran, dirs, tmp)
+  }
+}
+
+# The walk's verdict over `(ran, failed)`: `--only` and `--json` settle here, once for every package.
+fn walked(
+  t: Toolchain,
+  o: TestOpts,
+  logs: (String, String),
+  here: String,
+  r: (Int, Bool),
+  dirs: [String],
+  tmp: String
+) : Int / Stdout + Stderr + Env + File + Ffi =
+  if r.fst == 0 {
+    Stderr.eprint("kai: no buildable packages found under #{here}")
+    1
+  } else {
+    let listed = cli_test_coverage.with_coverable(
+      t,
+      o.coverage,
+      () => cli_test_coverage.package_groups(dirs),
+      if r.snd { 1 } else { 0 },
+      tmp
+    )
+    let status = verdict(o, logs, listed)
+    if status == 0 { Stderr.eprint("kai: all package tests passed (#{r.fst} package(s))") }
+    status
+  }
+
+fn jobs_flag(o: TestOpts) : [String] =
+  if o.jobs > 0 { ["--jobs", int_to_string(o.jobs)] } else { [] }
+
+fn tests_dir_step(o: TestOpts, tmp: String, tf: String) : Step =
+  cli_blocks.Build(cli_blocks.Runner {
+    src: tf,
+    out: cli_blocks.runner_out(tmp, tf),
+    header: if o.json { "" } else { "== kai test #{tf}" }
+  })
+
+# The `tests/` siblings of the entry, then the package's unreachable test files.
+fn runner_steps(
+  o: TestOpts,
+  pass: Pass,
+  src: String,
+  root: String,
+  tmp: String
+) : [Step] / Env + File + Ffi {
+  let tests = cli_blocks.tests_of(
+    if src == "" { cli_manifest.source_root(root) } else { cli_fs.dirname(src) },
+    root
+  )
+  let pkg = if root == "" {
+    []
+  } else {
+    cli_blocks.package_steps(root, src, pass, not list.is_empty(tests), tmp)
+  }
+  (tests | (tf => tests_dir_step(o, tmp, tf))) ++ pkg
+}
+
+# `--list`: the records of every block the run would run, nothing built or run.
+fn list_all(
+  t: Toolchain,
+  o: TestOpts,
+  src: String,
+  root: String,
+  tmp: String
+) : Result[Int, Int] / Stderr + Env + File + Ffi {
+  let pass = cli_blocks.pass_of("test", o.extra)
+  let steps = runner_steps(o, pass, src, root, tmp)
+  cli_suite.warn(steps)
+  cli_suite.list(t, "test", src, steps, o.list, o.deps, tmp) | (u => 0)
+}
+
+# The entry, then its `tests/` sibling, then the package's unreachable test files.
+fn run_all(t: Toolchain, b: Backend, o: TestOpts, src: String, root: String, tmp: String) : Result[
+  Int,
+  Int
+] / Stderr + Env + File + Ffi {
+  let pass = cli_blocks.pass_of("test", o.extra)
+  let steps = runner_steps(o, pass, src, root, tmp)
+  if o.deps { cli_suite.list(t, "test", src, steps, false, true, tmp)! }
+  cli_suite.run(t, b, pass, ask(o), src, steps, tmp)
+}
+
+fn verdict(o: TestOpts, logs: (String, String), status: Int) : Int / Stdout + Stderr + File + Ffi {
+  if logs.fst != "" and o.coverage { cli_test_coverage.relative_coverage(logs.fst) }
+  cli_suite.verdict("test", ask(o), logs, status)
+}
+
+# What a build of each runner probes, when no package root names the sources.
+fn probed_files(o: TestOpts, src: String, root: String, tmp: String) : [String] / Env + File + Ffi {
+  let pass = cli_blocks.pass_of("test", o.extra)
+  cli_test_coverage.probed_files(
+    root,
+    cli_suite.runner_srcs(src, runner_steps(o, pass, src, root, tmp))
+  )
+}
+
+fn run_suite(
+  t: Toolchain,
+  o: TestOpts,
+  rest: [String],
+  tmp: String
+) : Result[Int, Int] / Stdout + Stderr + Env + File + Ffi {
+  let logs = cli_suite.open(ask(o), tmp)
+  let b = cli_compile.resolve_backend(o.backend)!
+  let rec = (if o.backend == "" { [] } else { ["--backend", o.backend] }) ++ jobs_flag(o)
+  match rest {
+    [_, extra, ..._] -> cli_blocks.one_spec("test", extra)
+    [s] if s == "./..." or s == "..." -> Ok(recursive(t, o, rec ++ o.extra, logs, tmp))
+    _ -> {
+      let target = cli_blocks.target(rest, "test")!
+      let status = if o.list {
+        list_all(t, o, target.fst, target.snd, tmp)!
+      } else {
+        run_all(t, b, o, target.fst, target.snd, tmp)!
+      }
+      let listed = cli_test_coverage.with_coverable(
+        t,
+        o.coverage,
+        () => [probed_files(o, target.fst, target.snd, tmp)],
+        status,
+        tmp
+      )
+      Ok(verdict(o, logs, listed))
+    }
+  }
+}
+
+fn suite(
+  t: Toolchain,
+  o: TestOpts,
+  rest: [String]
+) : Result[Int, Int] / Stdout + Stderr + Env + File + Ffi =
+  if o.help {
+    Stdout.print(cli_test_help.test_text())
+    Ok(0)
+  } else {
+    if o.list { let _ = env.set(LIST_ENV, "1") }
+    if o.deps { let _ = env.set(DEPS_ENV, "1") }
+    if o.coverage { let _ = env.set(cli_blocks.COVERAGE_ENV, "1") }
+    cli_fs.with_scratch(tmp => run_suite(t, o, rest, tmp))
+  }
+
+#[doc("`kai test [options] [<spec>|./...]`: the aggregate exit status.")]
+pub fn test_verb(
+  t: Toolchain,
+  args: [String]
+) : Result[Int, Int] / Stdout + Stderr + Env + File + Ffi {
+  let parsed =
+    parse(
+      args,
+      TestOpts {
+        json: false,
+        coverage: false,
+        list: false,
+        deps: false,
+        only: [],
+        backend: "",
+        jobs: 0,
+        extra: [],
+        help: false
+      },
+      []
+    )!
+  let o = parsed.fst
+  if o.coverage and (not o.json) { cli_err.die("--coverage needs --json")! }
+  if (o.list or o.deps) and (not o.json) { cli_err.die("--list and --deps need --json")! }
+  match cli_caches.env_or(cli_group.BUILD_ONLY, "") {
+    "" -> suite(
+      t,
+      TestOpts {
+        ...o,
+        list: o.list or cli_caches.env_or(LIST_ENV, "") != "",
+        deps: o.deps or cli_caches.env_or(DEPS_ENV, "") != ""
+      },
+      parsed.snd
+    )
+    out -> cli_group.build_only(t, o.backend, cli_blocks.pass_of("test", o.extra), parsed.snd, out)
+  }
+}

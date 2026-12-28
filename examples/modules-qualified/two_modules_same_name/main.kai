@@ -1,0 +1,10 @@
+# Two modules export the same bare name `wrap`: each must mint a distinct
+# symbol and each qualified call must reach its own.
+
+import box_a
+import box_b
+
+fn main() {
+  print(int_to_string(box_a.wrap(5)))  # 5 + 100 = 105
+  print(int_to_string(box_b.wrap(5)))  # 5 * 2 = 10
+}

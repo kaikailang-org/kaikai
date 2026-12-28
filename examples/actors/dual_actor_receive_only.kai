@@ -1,0 +1,33 @@
+# Per-instantiation row typing of `receive`: `read_either` declares both
+# `Actor[Request]` and `Actor[Reply]`, and the caller installs one mailbox per
+# instantiation. Only the typer's bookkeeping is under test: a `receive` reads
+# through the closest installed handler.
+
+import actor
+
+type Request = Query(String)
+
+type Reply = Answer(String)
+
+fn read_either() : String / Actor[Request] + Actor[Reply] + Console {
+  let req: Request = Actor.receive()
+  match req {
+    Query(q) -> string_concat("got: ", q)
+  }
+}
+
+fn main() : Int / Console {
+  with_mailbox {
+    with_mailbox {
+      # Pre-load a Request on the innermost mailbox so the typer's
+      # per-instantiation absorption is exercised even though
+      # `Actor.receive()` only reads through the closest handler in
+      # v1. The outer handler stays installed so the row carries
+      # both `Actor[Request]` and `Actor[Reply]` past the typer
+      # without leaking to `main`.
+      Actor.send(Actor.self(), Query("hello"))
+      Stdout.print(read_either())
+      0
+    }
+  }
+}

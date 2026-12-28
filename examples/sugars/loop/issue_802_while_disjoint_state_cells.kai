@@ -1,0 +1,17 @@
+# `while`'s condition thunk reads `var go` (State[Bool]) and its body thunk reads
+# `var i` (State[Int]) and performs Stdout, all into one shared row variable `e`.
+# State cells of different types stay distinct row labels within it, so `e`
+# absorbs `Stdout + State[Bool] + State[Int]`.
+import loop
+
+fn run() : Unit / Stdout {
+  var i := 0
+  var go := true
+  while { go and i < 3 } {
+    Stdout.print(int_to_string(i))
+    i := i + 1
+    if i >= 3 { go := false } else { () }
+  }
+}
+
+fn main() : Unit / Stdout = run()
