@@ -1,0 +1,17 @@
+# Per-op ROW generics on the Spawn ops: `spawn[T, e](f: () -> T / e) : Fiber[T]`
+# lets the spawned thunk's effects flow into the caller's row.
+#
+# The thunk performs `Stdout` and `Spawn.await` returns its `Int`.
+#
+# Sibling fixture: `m8_spawn_per_op_generics.kai` exercises the TYPE generics on
+# the same four ops.
+
+fn main() : Int / Spawn + Stdout {
+  let f = Spawn.spawn(() => {
+    Stdout.print("inside thunk")
+    42
+  })
+  let v = Spawn.await(f)
+  Stdout.print(int_to_string(v))
+  0
+}

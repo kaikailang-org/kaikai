@@ -1,0 +1,17 @@
+# Negative fixture (Mutable contract), Ref companion to
+# param_array_write_no_row: writing to a `Ref[T]` parameter via
+# `Mutable.ref_set(r, v)` is an observable mutation — the caller shares
+# the cell. A parameter Ref is never local, so the function's row must
+# include `Mutable`; a pure `Int` row must be rejected.
+
+pub fn bump(r: Ref[Int]) : Int {
+  Mutable.ref_set(r, 42)
+  0
+}
+
+fn main() : Int / Mutable + Console {
+  let r = Mutable.ref_make(0)
+  let _ = bump(r)
+  Stdout.print(int_to_string(Mutable.ref_get(r)))
+  0
+}

@@ -1,0 +1,25 @@
+# Two-actor request/reply round trip: `main` and a spawned `echo_server` each own
+# a mailbox; `main` sends, parks on its own `receive()` and resumes on the
+# reply. `m8x_4_recv_blocking` covers only the receiver-parks direction.
+
+import actor
+
+fn echo_server(parent: Pid[String]) : Unit / Actor[String] + Console {
+  let req = Actor.receive()
+  Stdout.print("server: got " ++ req)
+  Actor.send(parent, "pong:" ++ req)
+}
+
+fn run() : Unit / Actor[String] + Spawn + Console {
+  let me = Actor.self()
+  let server = spawn_actor(() => echo_server(me))
+  Stdout.print("client: sending ping")
+  Actor.send(server, "ping")
+  let reply = Actor.receive()
+  Stdout.print("client: got reply " ++ reply)
+}
+
+fn main() : Int / Console + Spawn {
+  with_mailbox { run() }
+  0
+}

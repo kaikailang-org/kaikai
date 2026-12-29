@@ -1,0 +1,11 @@
+# Correct arity must NOT trigger the arity diagnostic. Positive fixture (no
+# .err.expected): it compiles and runs cleanly, pinning that the arity
+# preflight does not misfire on matched-arity calls.
+
+fn add(x: Int, y: Int) : Int = x + y
+
+fn main() : Int {
+  let n = add(1, 2)
+  print(int_to_string(n))
+  0
+}

@@ -1,0 +1,16 @@
+# `let cap = ...` inside a `with Eff as cap { ... }` body shadows the alias, so
+# `cap.value` is a field access on MyCell, not an effect operation.
+
+type MyCell = { value: Int }
+
+fn main() : Int {
+  let r = handle {
+    let cap = MyCell { value: 42 }
+    cap.value
+  } with Reader[Int](100) as cap {
+    ask(resume) -> resume(state)
+    return(x) -> x
+  }
+  assert r == 42
+  0
+}

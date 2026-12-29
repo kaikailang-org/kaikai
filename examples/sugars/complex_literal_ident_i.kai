@@ -1,0 +1,13 @@
+# The `i` suffix attaches only when *immediately* adjacent to the digits. `i` as
+# a free identifier (loop variable, binding) lexes as TkIdent; this pins that
+# the lexer does not over-attach.
+
+fn main() : Unit / Console {
+  let i = 5
+  let a = i + 1
+  print(int_to_string(a))
+  let b = 3 + i
+  print(int_to_string(b))
+  let c = 3 + i
+  print(int_to_string(c))
+}

@@ -1,0 +1,17 @@
+# A fiber spawned inside a `nursery` reads a `var` (a State cell) from the
+# enclosing scope. State evidence is fiber-local and does not cross a `spawn`,
+# so this is a compile-time reject, by the same escape check that rejects a cell
+# captured by a closure outliving its handler. A read alone is enough.
+import spawn
+
+fn main() : Int / Spawn {
+  var counter := 0
+  nursery { n ->
+    let f = n.spawn(() => {
+      let _ = counter
+      ()
+    })
+    ()
+  }
+  0
+}

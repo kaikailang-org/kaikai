@@ -1,0 +1,19 @@
+# A user variant `Ok(String)` may share its name with the prelude `Result.Ok`:
+# the declaration compiles, the annotation picks `Respuesta.Ok`, and the
+# prelude's own `Ok` use sites still resolve.
+
+pub type Respuesta
+  = Ok(String)
+  | Other
+
+fn make_resp(s: String) : Respuesta = Ok(s)
+
+fn show(r: Respuesta) : String = match r {
+  Ok(s) -> "ok " ++ s
+  Other -> "other"
+}
+
+fn main() : Unit / Stdout {
+  println(show(make_resp("hi")))
+  println(show(Other))
+}

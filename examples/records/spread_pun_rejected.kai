@@ -1,0 +1,11 @@
+# Pun shorthand is not allowed after `...`: `{ ...p, x }` would be ambiguous, so
+# the explicit `x: x` form is required.
+
+type P = { x: Int, y: Int }
+
+fn main() : Unit / Console {
+  let p = P { x: 1, y: 2 }
+  let x = 99
+  let q = P { ...p, x }
+  print("x=#{q.x}")
+}

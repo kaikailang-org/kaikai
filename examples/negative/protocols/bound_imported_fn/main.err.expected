@@ -1,0 +1,1 @@
+error: type `Shape` does not satisfy the bound `Show` on a type parameter of `render`

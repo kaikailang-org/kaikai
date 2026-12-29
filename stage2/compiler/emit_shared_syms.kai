@@ -1,0 +1,411 @@
+# C symbol spelling, variant slot kinds and masks, and the constructor rows.
+
+import compiler.ast
+import compiler.ast_decl
+import compiler.ast_ids
+import compiler.core_types
+import compiler.ctor_num
+import compiler.enc_unit
+import compiler.fn_index
+import compiler.fnreg
+import compiler.spec_names
+import compiler.infer_index
+import compiler.symtab
+import compiler.type_home
+import compiler.util
+import compiler.written
+
+# Lives here, not in a backend, so the C-direct and native emitters both
+# import it without depending on each other.
+#[doc("Build-time wrapper selection (build/test/bench/check) passed to the emitters; the driver consumes it from here.")]
+pub type BuildMode = BMBuild | BMTest | BMBench | BMCheck
+
+# The slot kinds are resolved once, from the declaring module, so every
+# consumer reads the same layout verdict instead of re-reading a payload
+# type name that a homonym elsewhere could shadow.
+#[doc("Emit-side variant table entry: arity, payload slot kinds, number, and the constructor it lays out. The id is what a row is found by; `ctor_cell_name` spells the constructor where a cell is emitted.")]
+pub type VariantEntry = EV(Int, [Int], CtorNum, SymId)
+
+# A `test` / `bench` / `check` block has no name to derive a symbol from,
+# so its runner is keyed on the declaring module plus its source position:
+# position alone collides across modules, and the collision silently fuses
+# two blocks' lifted lambdas into one. The runner is the unit everything
+# lifted out of the block's body sits in, so the collector and both
+# backends mint it here.
+#[doc("The runner of a `test`/`bench`/`check` block of module `mo` at a source position, and its symbol.")]
+pub fn runner_enc_fn(kind: RunnerKind, mo: Option[String], line: Int, col: Int) : EncFn =
+  EncFn {
+    unit: EuRunner(kind, mo, line, col),
+    sym: concat_all([
+      "__",
+      runner_word(kind),
+      "__",
+      c_sym(concat_all([int_to_string(line), "_", int_to_string(col)]), mo)
+    ])
+  }
+
+fn runner_word(kind: RunnerKind) : String = match kind {
+  RkTest -> "test"
+  RkBench -> "bench"
+  RkCheck -> "check"
+}
+
+#[doc("The unit of the function `fid` that module `mo` declares, under the symbol `tab` and `specs` emit it with.")]
+pub fn fn_enc(tab: SymTab, specs: SpecNames, fid: FnId, mo: Option[String]) : EncFn =
+  enc_of_fn(fid, user_fn_sym(written_text(fn_emit_name(tab, specs, fid)), mo))
+
+# The runtime defines `_kai_<prim>_thunk` for its core prims, so a user
+# thunk needs the `kaiu` namespace too.
+#[doc("The closure-thunk symbol for a user function's `c_sym`.")]
+pub fn c_user_thunk_sym(csym: String) : String =
+  string_concat("_kaiu_", string_concat(user_stem_of(csym), "_thunk"))
+
+# The native backend emits a boxed-ABI adapter beside each raw protocol
+# impl; the symbol is minted from the impl's `c_sym`, so it needs the
+# user namespace like every other user-derived symbol.
+#[doc("The boxed-ABI protocol adapter symbol for a raw impl's `c_sym`.")]
+pub fn user_boxed_adapter_sym(csym: String) : String =
+  string_concat("_kaiu_", string_concat(user_stem_of(csym), "__boxed"))
+
+# Handler-scoped symbols key on the ENCLOSING FN plus the handle's site id and, for
+# a clause, the op name. The site id is unique within one declaration; `enc_fn`
+# is the post-monomorph, module-mangled symbol of the containing fn / lambda /
+# clause / test, so two modules or two specialisations of one source fn never
+# share a symbol. Every site minting one of
+# these — install, clause body, cleanup, env struct, on either backend —
+# feeds the SAME `enc_fn`, read from `ClauseInfo.enc_fn` or `LowerSt.enc_fn`.
+#[doc("The `_kaiu_<enc_fn>__<what>_<site>` symbol shared by every handler-scoped emission.")]
+pub fn handler_scoped_sym(what: String, enc_fn: String, site: Int) : String =
+  concat_all(["_kaiu_", user_stem_of(enc_fn), "__", what, "_", int_to_string(site)])
+
+#[doc("The install-site symbol for a handler in `enc_fn` at a handle site.")]
+pub fn user_handler_sym(enc_fn: String, site: Int) : String =
+  handler_scoped_sym("handler", enc_fn, site)
+
+#[doc("The clause-thunk symbol for a handler op clause in `enc_fn` at a handle site.")]
+pub fn user_clause_sym(enc_fn: String, site: Int, op: String) : String =
+  concat_all([handler_scoped_sym("clause", enc_fn, site), "_", op])
+
+#[doc("The cleanup-thunk symbol for a handler's `finally { }` in `enc_fn`, keyed on the handle's site.")]
+pub fn user_cleanup_sym(enc_fn: String, site: Int) : String =
+  handler_scoped_sym("finally", enc_fn, site)
+
+#[doc("The slot kind at slot `i` of a kind list (0 boxed, 1 Int, 2 Real, 3 enum); 0 past its end.")]
+pub fn kind_at(ks: [Int], i: Int) : Int = match ks {
+  [] -> 0
+  [k, ...rest] -> if i == 0 { k } else { kind_at(rest, i - 1) }
+}
+
+# Plain arithmetic, no `<<`/`bit_or`: the stage-1 compiler does not parse the
+# bit-intrinsic surface, and disjoint 2-bit windows make `+` equal to `or`.
+#[doc("The base-4 scaler for slot i (each slot owns a disjoint 2-bit window in the mask).")]
+pub fn variant_slot_pos(i: Int) : Int =
+  if i <= 0 { 1 } else { 4 * variant_slot_pos(i - 1) }
+
+#[doc("The slot kind that a variant slot mask records for slot i: 0 boxed, 1 Int, 2 Real, 3 enum.")]
+pub fn variant_mask_kind(mask: Int, i: Int) : Int = mask / variant_slot_pos(i) % 4
+
+fn variant_slot_mask_loop(ks: [Int], i: Int, acc: Int) : Int = match ks {
+  [] -> acc
+  [k, ...rest] ->
+    if i >= raw_slot_cap() {
+      0
+    } else {
+      variant_slot_mask_loop(rest, i + 1, acc + k * variant_slot_pos(i))
+    }
+}
+
+#[doc("The 2-bit-per-slot mask for a payload slot-kind list (0 when the constructor is wider than the cap).")]
+pub fn variant_slot_mask(ks: [Int]) : Int = variant_slot_mask_loop(ks, 0, 0)
+
+# Plain arithmetic for the same stage-1 reason as variant_slot_pos.
+fn record_kept_pos(i: Int) : Int =
+  if i <= 0 { 1 } else { 2 * record_kept_pos(i - 1) }
+
+# A plain binder read carries its own reference: a bare read or its
+# dup wrap. Call results do not qualify — their pointer may BE
+# the donor's recycled old child, the shape the reuse alias guard protects.
+fn record_fi_is_binder_read(v: Expr) : Bool = match v.kind {
+  ECall(f, dargs) -> match f.kind {
+    EMark(MkDup) -> match dargs {
+      [inner] -> record_fi_is_bare_read(inner)
+      _ -> false
+    }
+    _ -> false
+  }
+  _ -> record_fi_is_bare_read(v)
+}
+
+fn record_fi_is_bare_read(v: Expr) : Bool = match v.kind {
+  ELocal(_) -> true
+  ESym(_, _) -> true
+  _ -> false
+}
+
+#[doc("One bit per rebuild field-init that re-embeds a plain binder read; the record reuse helper still pays the donor's claim on an aliased old child at those slots. Fields past bit 61 stay unmarked (mask overflow).")]
+pub fn record_kept_mask(fis: [FieldInit], i: Int, acc: Int) : Int = match fis {
+  [] -> acc
+  [fi, ...rest] -> match fi {
+    FI(_, v) ->
+      record_kept_mask(
+        rest,
+        i + 1,
+        if i < 62 and record_fi_is_binder_read(v) {
+          acc + record_kept_pos(i)
+        } else {
+          acc
+        }
+      )
+  }
+}
+
+# A constructor the runtime knows: its name, its row, the runtime head of its
+# sum, and whether the row lays out every declaration spelled like it.
+pub(pkg) type BuiltinRow = { name: String, row: VariantEntry, head: RtHead, everywhere: Bool }
+
+#[doc("The fixed table of built-in variant constructors (Option/Result/etc.) every emit run seeds.")]
+pub fn builtin_variants() : [VariantEntry] = map(builtin_rows(), .row)
+
+# The numbers are reserved (docs/variant-tags.md): the runtime builds these
+# cells too. Some/Ok/Err wrap an arbitrary boxed value: no typed slot. Exited
+# and Signaled carry a raw Int slot, as the runtime writes them.
+fn builtin_rows() : [BuiltinRow] =
+  [
+    core_row("Some", 1, 0, RhOption),
+    core_row("None", 0, 1, RhOption),
+    core_row("Ok", 1, 2, RhResult),
+    core_row("Err", 1, 3, RhResult),
+    os_row("SigInt", [], 4, RhSignal),
+    os_row("SigTerm", [], 5, RhSignal),
+    os_row("SigHup", [], 6, RhSignal),
+    os_row("SigUsr1", [], 7, RhSignal),
+    os_row("SigUsr2", [], 8, RhSignal),
+    os_row("Exited", [1], 9, RhProcessExit),
+    os_row("Signaled", [1], 10, RhProcessExit),
+    os_row("SigWinch", [], 11, RhSignal)
+  ]
+
+# A constructor the runtime builds and no module declares. Its row lays
+# out every declaration spelled like it.
+fn core_row(name: String, arity: Int, tag: Int, head: RtHead) : BuiltinRow =
+  BuiltinRow {
+    name: name,
+    row: EV(arity, [], CnFixed(tag), sym_derive(NCCtor, name, core_type_home())),
+    head: head,
+    everywhere: true
+  }
+
+# A constructor the core module `effects/os.kai` declares: a program
+# constructor of the same name is another constructor, with its own row.
+fn os_row(name: String, kinds: [Int], tag: Int, head: RtHead) : BuiltinRow =
+  BuiltinRow {
+    name: name,
+    row: EV(list_length(kinds), kinds, CnFixed(tag), sym_derive(NCCtor, name, os_module_home())),
+    head: head,
+    everywhere: false
+  }
+
+pub(pkg) fn builtin_row_of(c: SymId) : Option[BuiltinRow] =
+  find(builtin_rows(), r => sym_same(evar_sym(r.row), c))
+
+#[doc("The name the cells of the constructor `c` carry: a fixed row's own, else the one `c` is declared with.")]
+pub fn ctor_cell_name(tab: SymTab, c: SymId) : String =
+  if st_valid(tab, c) {
+    suv_ctor_text(tab, c)
+  } else {
+    match builtin_row_of(c) {
+      Some(r) -> r.name
+      None -> suv_ctor_text(tab, c)
+    }
+  }
+
+# The runtime mints a core constructor's cells whatever module declares
+# the name, so its row lays out every declaration spelled like it. Which
+# declarations those are is the symbol table's to say.
+#[doc("The fixed row that lays out the declared constructor `c`, or None when `c` takes a row of its own.")]
+pub fn variant_absorber(tab: SymTab, c: SymId) : Option[VariantEntry] = match builtin_row_of(c) {
+  Some(r) -> Some(r.row)
+  None -> if st_valid(tab, c) { suv_core_twin(sym_homonyms(tab, c)) } else { None }
+}
+
+fn suv_core_twin(homonyms: [SymId]) : Option[VariantEntry] = match homonyms {
+  [] -> None
+  [h, ...rest] -> match builtin_row_of(h) {
+    Some(r) -> if r.everywhere { Some(r.row) } else { suv_core_twin(rest) }
+    None -> suv_core_twin(rest)
+  }
+}
+
+fn suv_absorbed(tab: SymTab, c: SymId) : Bool = match variant_absorber(tab, c) {
+  Some(_) -> true
+  None -> false
+}
+
+#[doc("The most user variant constructors one program may declare: a cell holds its constructor's number in 16 bits.")]
+pub fn variant_ctor_limit() : Int = 60000
+
+#[doc("The number of user variant constructors the program declares when it exceeds `variant_ctor_limit`, else 0.")]
+pub fn variant_ctor_excess(decls: [Decl], tab: SymTab) : Int {
+  let n = suv_declared_ctors(decls, tab, 0)
+  if n > variant_ctor_limit() { n } else { 0 }
+}
+
+# Every declared constructor a builtin does not absorb: the count
+# `register_variants` registers, since one module never declares a
+# constructor name twice.
+fn suv_declared_ctors(ds: [Decl], tab: SymTab, acc: Int) : Int = match ds {
+  [] -> acc
+  [DType(_, _, _, TBSum(vs), _, _, _, _, mo, _), ...rest] ->
+    suv_declared_ctors(rest, tab, suv_own_ctors(vs, mo, tab, acc))
+  [_, ...rest] -> suv_declared_ctors(rest, tab, acc)
+}
+
+fn suv_own_ctors(vs: [Variant], home: Option[String], tab: SymTab, acc: Int) : Int = match vs {
+  [] -> acc
+  [Var(c, _, _, _), ...rest] ->
+    suv_own_ctors(rest, home, tab, if suv_absorbed(tab, c) { acc } else { acc + 1 })
+}
+
+# The name the constructor is shown by at run time.
+fn suv_ctor_text(tab: SymTab, c: SymId) : String = written_text(sym_name(tab, c))
+
+#[doc("The row of every constructor of the program: the fixed ones, then those `decls` declare, in order. `tab` names each constructor.")]
+pub fn register_variants(decls: [Decl], tab: SymTab) : [VariantEntry] =
+  list_append(
+    builtin_variants(),
+    list_reverse(
+      suv_decls(
+        decls,
+        SuvCx { tab: tab, hs: type_home_table(decls, tab), owners: ctor_owners(decls, tab) },
+        suv_none()
+      ).rows
+    )
+  )
+
+#[doc("The sum type each constructor of `decls` belongs to. A union lists a type of one constructor by that constructor, so two declarations may name it: the type spelled like it is its own.")]
+pub fn ctor_owners(decls: [Decl], tab: SymTab) : NameIndex[SymId] =
+  co_decls(decls, tab, idx_empty())
+
+#[doc("The type `owners` gives the constructor `c`; `sym_none()` when it holds none.")]
+pub fn ctor_owner(owners: NameIndex[SymId], c: SymId) : SymId =
+  if sym_raw(c) < 0 {
+    sym_none()
+  } else {
+    match idx_chain_sym(owners, c) {
+      [t, ..._] -> t
+      [] -> sym_none()
+    }
+  }
+
+fn co_decls(ds: [Decl], tab: SymTab, ix: NameIndex[SymId]) : NameIndex[SymId] = match ds {
+  [] -> ix
+  [DType(_, t, _, TBSum(vs), _, _, _, _, _, _), ...rest] ->
+    co_decls(rest, tab, co_variants(vs, t, tab, ix))
+  [_, ...rest] -> co_decls(rest, tab, ix)
+}
+
+fn co_variants(vs: [Variant], t: SymId, tab: SymTab, ix: NameIndex[SymId]) : NameIndex[SymId] =
+  match vs {
+    [] -> ix
+    [Var(c, _, _, _), ...rest] -> co_variants(rest, t, tab, match idx_chain_sym(ix, c) {
+      [_, ..._] if not co_spelled_alike(tab, t, c) -> ix
+      _ -> idx_prepend_sym(ix, c, t)
+    })
+  }
+
+fn co_spelled_alike(tab: SymTab, t: SymId, c: SymId) : Bool =
+  sym_same_owner(tab, t, c) and suv_ctor_text(tab, t) == suv_ctor_text(tab, c)
+
+type SuvCx = { tab: SymTab, hs: TyHomeTab, owners: NameIndex[SymId] }
+
+# The rows so far, newest first, and the constructors they lay out.
+type SuvRows = { rows: [VariantEntry], seen: NameIndex[SymId] }
+
+fn suv_none() : SuvRows = SuvRows { rows: [], seen: idx_empty() }
+
+fn suv_decls(ds: [Decl], cx: SuvCx, acc: SuvRows) : SuvRows = match ds {
+  [] -> acc
+  [DType(_, t, _, TBSum(vs), _, _, _, _, _, _), ...rest] ->
+    suv_decls(rest, cx, match filter(vs, v => suv_lays_out(cx, t, suv_sym(v))) {
+      [] -> acc
+      [v, ...more] -> suv_type([v, ...more], 0, suv_sym(v), 1 + list_length(more), cx, acc)
+    })
+  [_, ...rest] -> suv_decls(rest, cx, acc)
+}
+
+# Whether the constructor `c` that `t` lists takes a row of its own there.
+fn suv_lays_out(cx: SuvCx, t: SymId, c: SymId) : Bool =
+  sym_same(ctor_owner(cx.owners, c), t) and (not suv_absorbed(cx.tab, c))
+
+fn suv_sym(v: Variant) : SymId = match v {
+  Var(c, _, _, _) -> c
+}
+
+# The constructors a type lays out, from the one at
+# `place` of its `n`. A core declaration arrives twice: its first row stands.
+fn suv_type(
+  vs: [Variant],
+  place: Int,
+  first: SymId,
+  n: Int,
+  cx: SuvCx,
+  acc: SuvRows
+) : SuvRows = match vs {
+  [] -> acc
+  [Var(c, tys, _, _), ...rest] ->
+    suv_type(
+      rest,
+      place + 1,
+      first,
+      n,
+      cx,
+      match idx_chain_sym(acc.seen, c) {
+        [_, ..._] -> acc
+        [] -> {
+          let num = ctor_num_linked(decl_stem(cx.tab, c), decl_stem(cx.tab, first), place, n)
+          SuvRows {
+            rows: [EV(list_length(tys), payload_slot_kinds(cx.hs, tys), num, c), ...acc.rows],
+            seen: idx_prepend_sym(acc.seen, c, c)
+          }
+        }
+      }
+    )
+}
+
+# A constructor a fixed row lays out binds its slots boxed. Every other one
+# takes the slot kinds `register_variants` lays its row out with.
+#[doc("The kind-1 Int-slot flags of every constructor by its id, in slot order: the ones `decls` declare, then the ones only the runtime builds. A constructor a builtin row lays out has none.")]
+pub fn build_ctor_int_slots(decls: [Decl], tab: SymTab) : CtorIntIx =
+  ctor_int_ix_of(
+    cis_decls(decls, tab, type_home_table(decls, tab), map(builtin_variants(), cis_builtin))
+  )
+
+fn cis_builtin(v: VariantEntry) : CtorIntSlots = CIS(evar_sym(v), [])
+
+fn cis_decls(ds: [Decl], tab: SymTab, hs: TyHomeTab, acc: [CtorIntSlots]) : [CtorIntSlots] =
+  match ds {
+    [] -> acc
+    [DType(_, _, _, TBSum(vs), _, _, _, _, mo, _), ...rest] ->
+      cis_decls(rest, tab, hs, cis_own(vs, mo, tab, hs, acc))
+    [_, ...rest] -> cis_decls(rest, tab, hs, acc)
+  }
+
+fn cis_own(
+  vs: [Variant],
+  home: Option[String],
+  tab: SymTab,
+  hs: TyHomeTab,
+  acc: [CtorIntSlots]
+) : [CtorIntSlots] = match vs {
+  [] -> acc
+  [Var(c, tys, _, _), ...rest] -> {
+    let flags =
+      if suv_absorbed(tab, c) { [] } else { map(payload_slot_kinds(hs, tys), k => k == 1) }
+    cis_own(rest, home, tab, hs, [CIS(c, flags), ...acc])
+  }
+}
+
+#[doc("The constructor a row lays out.")]
+pub fn evar_sym(v: VariantEntry) : SymId = match v {
+  EV(_, _, _, c) -> c
+}

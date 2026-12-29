@@ -1,0 +1,20 @@
+# A multi-module project that makes qualified calls into stdlib modules:
+# `regexp.compile`, `regexp.find_all` and `decimal.from_int`.
+
+import util
+import regexp
+import decimal
+
+fn main() {
+  let n = util.double(7)
+  match regexp.compile("[a-z]+") {
+    Ok(re) -> {
+      let ms = regexp.find_all(re, "ab cd ef")
+      print(int_to_string(n))
+      print(int_to_string(list.length(ms)))
+    }
+    Err(_) -> print("compile err")
+  }
+  let _ = decimal.from_int(42)
+  print("decimal ok")
+}

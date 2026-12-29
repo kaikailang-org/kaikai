@@ -1,0 +1,11 @@
+# A refinement alias behaves as its inline form in arithmetic: `NonNeg` is
+# `Int where self >= 0`, so `n + n` is typed over `Int` (the unifier's
+# `TyRefineT(b, _) ⊑ b` arm) and flows back into the `NonNeg` return.
+
+type NonNeg = Int where self >= 0
+
+fn double(n: NonNeg) : NonNeg = n + n
+
+fn main() : Unit / Stdout {
+  Stdout.print("16 doubled = #{int_to_string(double(16))}")
+}

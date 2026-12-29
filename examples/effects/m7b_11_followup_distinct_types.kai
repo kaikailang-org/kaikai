@@ -1,0 +1,20 @@
+# `Reader[Int]` and `Reader[String]` are distinct labels: each instantiation
+# needs its own enclosing handler.
+
+fn main() : Int {
+  let r1 = handle {
+    Reader.ask() + 1
+  } with Reader[Int](42) {
+    ask(resume) -> resume(state)
+    return(x) -> x
+  }
+  let r2 = handle {
+    string_length(Reader.ask())
+  } with Reader[String]("hello") {
+    ask(resume) -> resume(state)
+    return(x) -> x
+  }
+  assert r1 == 43
+  assert r2 == 5
+  0
+}

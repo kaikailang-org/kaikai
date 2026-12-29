@@ -1,0 +1,18 @@
+# Parser fixture for `effect` declarations: two effects with typical operations,
+# including one that returns Int and one that returns Unit.
+
+effect Io {
+  print(s: String) : Unit
+  read_line() : String
+}
+
+effect Fail {
+  fail(msg: String) : Int
+}
+
+# An effect with no operations is legal — the body just has to balance braces.
+effect Empty {}
+
+fn main() : Int {
+  0
+}
