@@ -1,0 +1,11 @@
+# An inner `let` in a lambda body is bound, not captured.
+
+fn main() : Int {
+  let f = x => {
+    let n = x + 1
+    n + 1
+  }
+  let r = f(40)
+  assert r == 42
+  0
+}

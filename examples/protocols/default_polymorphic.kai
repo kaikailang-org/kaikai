@@ -1,0 +1,27 @@
+# Polymorphic `Default` for parametric containers, driven through the
+# impl-table dispatch path. `Default` and its impls for `[T]` / `Option[T]`
+# live in stdlib/protocols.kai and are loaded by default: this fixture must
+# NOT redefine them (`duplicate impl` error).
+#
+# `default() : Self` has Self only in the return position, so the annotation on
+# each `let` pins it. The empty list's `list_length` and the empty Option's
+# variant tag make the chosen impl observable. default_basic.kai covers the
+# scalar impls.
+
+fn main() : Int {
+  let xs: [Int] = default()
+  let ys: [String] = default()
+  let oi: Option[Int] = default()
+  let os: Option[[Int]] = default()
+  print(int_to_string(list_length(xs)))
+  print(int_to_string(list_length(ys)))
+  match oi {
+    None -> print("None")
+    Some(_) -> print("Some")
+  }
+  match os {
+    None -> print("None")
+    Some(_) -> print("Some")
+  }
+  0
+}

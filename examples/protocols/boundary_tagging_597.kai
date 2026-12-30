@@ -1,0 +1,30 @@
+# Compile-and-run check of both decl synthesis sites in a single root file:
+#
+#   1. `protocol P { op() : Int }` + `impl P for Int` — `lower_protocols`
+#      synthesises `__proto_op` (a dispatcher DFn) and `__pimpl_P_Int_op`
+#      (a lifted method DFn).
+#   2. `type Pos = Int where self > 0` — `synthesize_refine_pred_fns`
+#      synthesises `__ref_pred_Pos`.
+
+protocol P {
+  op() : Int
+}
+
+impl P for Int {
+  fn op() : Int = 7
+}
+
+type Pos = Int where self > 0
+
+fn classify(n: Int) : String = match n {
+  x : Pos -> "pos"
+  _ -> "non-pos"
+}
+
+fn main() : Int {
+  let r: Int = op()
+  print(int_to_string(r))
+  print(classify(3))
+  print(classify(0))
+  0
+}

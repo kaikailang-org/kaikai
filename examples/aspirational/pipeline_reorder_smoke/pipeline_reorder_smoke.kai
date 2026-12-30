@@ -1,0 +1,21 @@
+# Pipeline order `perceus → tcrec`: tcrec rewrites a body that perceus may
+# already have wrapped with exit drops, and must keep that wrap intact so the
+# drops still fire on the non-tail path.
+#
+# `walk` is multi-arg and multi-use (so it gets the wrap) and its recursive call
+# sits in `match`-tail position, so it must still become a goto.
+
+fn walk(xs: [Int], acc: Int) : Int = match xs {
+  [] -> acc
+  [_, ...rest] -> walk(rest, acc + 1)
+}
+
+fn build(n: Int, acc: [Int]) : [Int] = match n {
+  0 -> acc
+  _ -> build(n - 1, [n, ...acc])
+}
+
+fn main() {
+  let xs = build(1000, [])
+  print(int_to_string(walk(xs, 0)))
+}

@@ -1,0 +1,17 @@
+# Negative test: `resume(v)` is type-checked against the op's declared
+# return type. `Counter.tick()` returns `Unit`, so `resume(42)` is a
+# type error in the clause body.
+
+effect Counter {
+  tick() : Unit
+}
+
+fn main() : Int {
+  let r = handle {
+    Counter.tick()
+    0
+  } with Counter {
+    tick(resume) -> resume(42)
+  }
+  r
+}

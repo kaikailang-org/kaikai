@@ -1,0 +1,20 @@
+# `program_name()` depends on how the binary is invoked, so only non-emptiness is
+# asserted. The `args.` wrapper is called too: the builtin alone cannot show a
+# wrapper that calls itself.
+
+import os.args
+
+fn main() : Unit / Stdout {
+  let p = program_name()
+  if string_length(p) > 0 {
+    Stdout.print("program_name: ok")
+  } else {
+    Stdout.print("program_name: empty (expected non-empty)")
+  }
+  let w = args.program_name()
+  if w == p {
+    Stdout.print("args.program_name: ok")
+  } else {
+    Stdout.print("args.program_name: disagrees with the builtin")
+  }
+}

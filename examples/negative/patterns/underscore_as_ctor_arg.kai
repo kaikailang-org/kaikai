@@ -1,0 +1,10 @@
+# Negative fixture (patterns): `_` is not a constructor argument. `W(_)`
+# must be rejected, not build the value with a zero payload.
+
+type Wrap = W(String)
+
+fn mk() : Wrap = W(_)
+
+fn main() : Unit / Stdout = match mk() {
+  W(s) -> Stdout.print("len=#{s |> length()}")
+}

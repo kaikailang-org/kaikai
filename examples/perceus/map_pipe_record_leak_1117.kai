@@ -1,0 +1,38 @@
+# A map pipe (`|`) whose closure PROJECTS a field of a record element: a
+# closure body only DUPs its param reads, so the lifted thunk drops each
+# param at its end (sound because a param is never moved raw out of a closure
+# body). Otherwise one record box leaks per element.
+#
+# Maps over 1000 fresh records, 20 times; `leaked` must stay a small
+# constant. The gate builds this WITHOUT `-DKAI_TRACE_RC`.
+
+type P = { v: Int, w: Int }
+
+fn build(n: Int, acc: [P]) : [P] =
+  if n == 0 {
+    acc
+  } else {
+    build(n - 1, [P { v: n, w: n * 2 }, ...acc])
+  }
+
+fn sum(xs: [Int], acc: Int) : Int =
+  match xs {
+    [] -> acc
+    [h, ...t] -> sum(t, acc + h)
+  }
+
+fn once() : Int =
+  sum(build(1000, []) | (p => p.v), 0)
+
+fn loop_n(n: Int, acc: Int) : Int =
+  if n == 0 {
+    acc
+  } else {
+    loop_n(n - 1, acc + once())
+  }
+
+fn main() : Int / Stdout {
+  let total = loop_n(20, 0)
+  Stdout.print("total=#{int_to_string(total)}\n")
+  0
+}

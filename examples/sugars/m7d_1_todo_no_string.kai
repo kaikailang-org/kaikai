@@ -1,0 +1,6 @@
+# The `todo!` argument must be a plain string literal; any other expression is
+# rejected at parse time.
+
+fn main() : Int {
+  todo!(42)
+}

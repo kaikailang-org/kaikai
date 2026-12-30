@@ -1,0 +1,7 @@
+# `|?` accepts a block-lambda RHS, mirroring `|`: `xs |? { x -> body }`.
+
+fn main() : Int / Console {
+  let mults_of_three = [1..10] |? { x -> x % 3 == 0 }
+  each(mults_of_three, x => print(int_to_string(x)))
+  0
+}

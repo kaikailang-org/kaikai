@@ -1,0 +1,14 @@
+# `kai test <file>` runs only the file's own test blocks, not those of the stdlib
+# modules it loads. `test-issue-318` expects exactly the two tests here.
+
+fn main() {
+  println("issue 318")
+}
+
+test "issue 318 — first user test runs" {
+  assert 1 + 1 == 2
+}
+
+test "issue 318 — second user test runs" {
+  assert 2 * 3 == 6
+}

@@ -1,0 +1,25 @@
+# A user protocol op never rewrites a core body. `core/string.kai`'s `trim` /
+# `lines` call `is_space(c)` bare, a `pub fn` of `core/char.kai`. The user's
+# `protocol Spaceable { is_space(...) }` mints a `__proto_is_space` dispatcher;
+# core bodies are rewritten only against core-origin ops, so they never see it.
+
+type Tok = Tok(Int)
+
+protocol Spaceable {
+  is_space(x: Self) : Bool
+}
+
+impl Spaceable for Tok {
+  fn is_space(x: Tok) : Bool = match x {
+    Tok(n) -> n == 0
+  }
+}
+
+fn main() : Unit / Stdout {
+  # Core trim/lines stay intact — they keep calling char.is_space.
+  println("[" ++ trim("  hi  ") ++ "]")
+  println(int_to_string(list_length(lines("a\nb\nc"))))
+  # The user protocol still dispatches for its own type.
+  println(if is_space(Tok(0)) { "tok-space" } else { "tok-nospace" })
+  println(if is_space(Tok(7)) { "tok-space" } else { "tok-nospace" })
+}

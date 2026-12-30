@@ -1,0 +1,11 @@
+# A `var` read inside a `#{...}` interpolation must resolve to the enclosing
+# binder and count for the escape check. Reads inside and outside the
+# interpolation both resolve.
+
+fn main() : Int / Stdout {
+  var tally := 0
+  tally := tally + 1
+  Stdout.print("tally=#{int_to_string(tally)}")
+  assert tally == 1
+  0
+}

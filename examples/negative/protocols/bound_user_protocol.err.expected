@@ -1,0 +1,1 @@
+error: type `Rock` does not satisfy the bound `Describe` on a type parameter of `label`

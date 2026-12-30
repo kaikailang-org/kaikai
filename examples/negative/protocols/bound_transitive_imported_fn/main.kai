@@ -1,0 +1,7 @@
+# A generic in one module forwards to a bounded one in another; the bound
+# is checked at the call that fixes the type.
+
+import keys
+import relay
+
+fn main() : Unit / Stdout = Stdout.print(int_to_string(relay.forward(keys.Token(1))))

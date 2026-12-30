@@ -1,0 +1,21 @@
+# A protocol op whose `Self` is informed only by the RETURN position can be
+# called bare when the enclosing `fn`'s declared return type pins `Self`:
+#
+#   `Default.default() : Self`                       — Self IS the return
+#   `Serialize.from_string(s) : Result[Self, String]` — Self NESTED in it
+
+fn parse_int(s: String) : Result[Int, String] = from_string(s)  # Self nested in return
+
+fn make_default() : Int = default()  # Self is the return
+
+fn main() : Unit / Console {
+  print(int_to_string(make_default()))
+  match parse_int("42") {
+    Ok(n) -> print(int_to_string(n))
+    Err(e) -> print(e)
+  }
+  match parse_int("nope") {
+    Ok(n) -> print(int_to_string(n))
+    Err(e) -> print(e)
+  }
+}

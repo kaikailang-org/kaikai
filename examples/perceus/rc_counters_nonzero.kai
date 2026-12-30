@@ -1,0 +1,24 @@
+# The `KAI_TRACE_RC` `incref_total` / `decref_total` counters must COUNT even
+# in a binary built WITHOUT `-DKAI_TRACE_RC` (the `kai build` default), or
+# every balance gate passes vacuously on 0 == 0. This program does real
+# reference counting; the gate (`make test-perceus-812-tracer`) asserts both
+# totals > 0.
+
+fn build(i: Int, acc: [String]) : [String] =
+  if i >= 50 {
+    acc
+  } else {
+    build(i + 1, [int_to_string(i), ...acc])
+  }
+
+fn join(xs: [String], acc: String) : String = match xs {
+  [] -> acc
+  [h, ...t] -> join(t, string.concat(acc, h))
+}
+
+fn main() : Int / Stdout {
+  let xs = build(0, [])
+  let s = join(xs, "")
+  Stdout.print("len=#{int_to_string(string.length(s))}\n")
+  0
+}

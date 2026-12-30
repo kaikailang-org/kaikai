@@ -1,0 +1,15 @@
+# `whole as [h, ...rest]` binds the whole scrutinee and the head/tail: the
+# inner list pattern must lower its cells like a bare `[h, ...rest]`, with
+# `whole` bound to the scrutinee on top.
+
+fn describe(xs: [Int]) : String = match xs {
+  whole as [h, ...rest] ->
+    "head #{int_to_string(h)}, whole len #{int_to_string(list_length(whole))}, rest len #{int_to_string(list_length(rest))}"
+  [] -> "empty"
+}
+
+fn main() : Unit / Stdout {
+  Stdout.print(describe([1, 2, 3]))
+  Stdout.print(describe([42]))
+  Stdout.print(describe([]))
+}
