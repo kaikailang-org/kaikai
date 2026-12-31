@@ -1,0 +1,18 @@
+# Two `var`s are independent cells: one declared in a sub-block does not disturb
+# the outer one.
+
+fn main() : Int {
+  var outer := 0
+  outer.set(10)
+  let outer_before = outer.get()
+  let inner_total = {
+    var inner := 100
+    inner.set(inner.get() + 1)
+    inner.get()
+  }
+  assert outer_before == 10
+  assert inner_total == 101
+  outer.set(outer.get() + inner_total)
+  assert outer.get() == 111
+  0
+}

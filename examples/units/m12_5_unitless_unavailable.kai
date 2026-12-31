@@ -1,0 +1,10 @@
+# `unitless` is not user-callable: calling it must fail at name
+# resolution.
+
+unit USD
+
+pub fn main() : Unit {
+  let price: Real<USD> = 100.0<USD>
+  let _raw = unitless(price)  # error: unknown identifier
+  print("unreachable")
+}

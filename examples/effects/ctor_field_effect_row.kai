@@ -1,0 +1,39 @@
+# A nominal type whose constructor field is a higher-order function carrying an
+# effect row. The row must survive constructor instantiation in BOTH nested
+# positions of `Wrap[t, e]`: the arg-fn's row (`(t) -> Bool / e`) and the outer
+# result's row (`-> Unit / e`). `mk` builds it with a lambda that performs
+# `Boom`; `run` unwraps and drives it. Expect "boom x2".
+
+effect Boom {
+  go() : Unit
+}
+
+type Wrap[t, e] = Wrap(((t) -> Bool / e) -> Unit / e)
+
+fn mk() : Wrap[Int, Boom] =
+  Wrap(yield => {
+    Boom.go()
+    let _ = yield(1)
+    Boom.go()
+    let _ = yield(2)
+    ()
+  })
+
+fn run[t, e](w: Wrap[t, e], yield: (t) -> Bool / e) : Unit / e =
+  match w {
+    Wrap(f) -> f(yield)
+  }
+
+fn main() : Int / Stdout {
+  let hits = array_make(1, 0)
+  handle {
+    run(mk(), _x => true)
+  } with Boom {
+    go(resume) -> {
+      hits[0] := hits[0] + 1
+      resume(())
+    }
+  }
+  Stdout.print("boom x#{int_to_string(hits[0])}\n")
+  0
+}

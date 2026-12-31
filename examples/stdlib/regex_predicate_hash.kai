@@ -1,0 +1,9 @@
+# Negative fixture: the regex sigil forbids a literal `#` in the pattern body,
+# because the desugared string carrier would collide with `#{...}`
+# interpolation. To use `#`, build the regex with `regexp.compile`.
+
+type Bad = String where matches ~r/has#hash/
+
+fn main() : Unit / Stdout {
+  Stdout.print("unreached")
+}

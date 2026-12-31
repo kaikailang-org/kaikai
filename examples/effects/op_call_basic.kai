@@ -1,0 +1,19 @@
+# `Eff.op(args)` parses, resolves against the effect's op signatures and
+# type-checks, and the caller's row covers the effect. The user-declared `Io`
+# has no default handler, so the call sits in a `handle` that closes the row.
+
+effect Io {
+  print(s: String) : Unit
+  read_line() : String
+}
+
+fn main() : Int {
+  handle {
+    Io.print("hello")
+    0
+  } with Io {
+    print(s, resume) -> resume(())
+    read_line(resume) -> resume("")
+    return(x) -> x
+  }
+}

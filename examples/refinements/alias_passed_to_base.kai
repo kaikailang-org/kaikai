@@ -1,0 +1,14 @@
+# A refinement-typed value flows through base-type call chains: a local
+# `Probabilidad` passes to a `Real`-taking helper, and the `Real` result binds
+# without further refinement.
+
+type Probabilidad = Real where self >= 0.0 and self <= 1.0
+
+fn scale(r: Real) : Real = r + r
+
+fn pair(p: Probabilidad) : Real = scale(p)
+
+fn main() : Unit / Stdout {
+  let p: Probabilidad = 0.25
+  Stdout.print(real_to_string(pair(p)))
+}

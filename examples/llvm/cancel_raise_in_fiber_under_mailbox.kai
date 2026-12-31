@@ -1,0 +1,27 @@
+# `Cancel.raise()` from a fiber spawned under a mailboxed parent needs the
+# default Cancel handler. The child unwinds its fiber, the parent stays
+# parked on `Actor.receive()`, and the runtime detects the deadlock and
+# exits with its banner.
+#
+# main prints BEFORE the spawn, so its line precedes the child's by
+# happens-before (a fiber cannot run before it exists), and the
+# deadlock banner requires the child to have finished; the output is
+# identical at any KAI_THREADS.
+
+import actor
+import spawn
+
+fn main_inner() : Unit / Actor[String] + Spawn + Cancel + Console {
+  Stdout.print("main: spawning child, then parking on receive")
+  let _ = spawn.spawn(() => {
+    Stdout.print("child: about to raise")
+    Cancel.raise()
+  })
+  let r = Actor.receive()
+  Stdout.print("main: got " ++ r)
+}
+
+fn main() : Int / Console + Spawn + Cancel {
+  with_mailbox { main_inner() }
+  0
+}
