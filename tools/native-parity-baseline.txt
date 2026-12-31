@@ -1,0 +1,16 @@
+# native-parity-baseline.txt — the allowed-gap ratchet for the in-process
+# libLLVM native backend (docs/kir-design.md).
+#
+# Each non-comment line is a fixture (relative path) that currently
+# DIVERGES from the C-direct oracle under `--backend=native` — a known
+# gap, not a regression. tools/test-backend-parity.sh (with
+# TARGET_BACKEND=native NATIVE_PARITY_RATCHET=1) gates against this list:
+#
+#   - a fixture that fails parity but is NOT listed here => FAIL (a NEW
+#     gap / regression — the burn-down went backwards).
+#   - a listed fixture that now PASSES => OK, with a prompt to remove it
+#     from this file (the ratchet tightens; a gap closed).
+#   - listed == failing => OK at baseline.
+#
+# Do NOT add a fixture here to silence a regression: fix the backend.
+# The ratchet is validated on Linux; a macOS-only pass does not close a gap.

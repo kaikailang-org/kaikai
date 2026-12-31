@@ -1,0 +1,8 @@
+# A nominal type whose ctor field uses an effect-row variable the type
+# never declares as a tparam (`e` after `/`, absent from `[t]`) is
+# rejected with an unbound-row-var diagnostic that points the user at
+# declaring it (`[t, e]`).
+
+pub type Q[t] = Qq((t) -> Unit / e)
+
+fn main() : Unit = ()

@@ -1,0 +1,23 @@
+# Multi-use arm binder in a tail rebuild, over a positional payload.
+
+type Pair = P(Int, Int)
+
+type Wrap = W(Pair) | E
+
+fn add_twice(w: Wrap) : Int = match w {
+  W(p) -> match p {
+    P(a, b) -> {
+      # Multi-use of `p`'s extracted children inside this arm.
+      let s = a + b
+      let d = a - b
+      s + d + a
+    }
+  }
+  E -> 0
+}
+
+fn main() : Int / Console {
+  let r = add_twice(W(P(10, 4)))
+  print(int_to_string(r))
+  0
+}

@@ -1,0 +1,12 @@
+# Negative fixture (modules): a second `effect` with the same name in
+# one module is rejected with "already declared", not shadowed.
+
+effect Logger {
+  log(msg: String) : Unit
+}
+
+effect Logger {
+  warn(msg: String) : Unit
+}
+
+fn main() : Int = 0

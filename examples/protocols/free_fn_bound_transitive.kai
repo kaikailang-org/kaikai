@@ -1,0 +1,14 @@
+# A private `g` that forwards its type parameter to a bounded `f[t: Eq]`
+# needs `Eq` too, without stating it: a call of `g` at a type with no `Eq`
+# is an error at that call.
+
+type Q = { v: (Int) -> Int }
+
+fn f[t: Eq](xs: [t]) : Int = 0
+
+fn g[t](xs: [t]) : Int = f(xs)
+
+fn main() : Int {
+  let _ = g([Q { v: (x: Int) => x }])
+  0
+}

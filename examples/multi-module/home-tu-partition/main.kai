@@ -1,0 +1,17 @@
+# Every declaration of a module is written in the text of its unit: the root
+# module's functions, `main` and its lambdas in main.c, an imported function in
+# lib__widget.c.
+
+import lib.widget
+
+#[doc("Root pub fn — mangles to kaiu_main__badge.")]
+pub fn badge() : Int = 41
+
+# Root private fn — mangles to kaiu_main__helper.
+fn helper(x: Int) : Int = x + 1
+
+fn main() : Unit / Stdout {
+  let bump = n => n + helper(0)
+  let total = badge() + widget.label() + bump(1) + list.sum(widget.wrap(10))
+  println("total = #{int_to_string(total)}")
+}

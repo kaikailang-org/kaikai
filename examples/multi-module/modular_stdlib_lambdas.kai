@@ -1,0 +1,14 @@
+# Lambdas passed to stdlib higher-order functions must link under
+# `--emit=c-modular`, where a stdlib module body and the lambda it calls can
+# land in different translation units; the output matches the single-TU
+# golden.
+
+import math
+
+fn main() : Unit / Stdout {
+  let xs = [1, 2, 3, 4, 5]
+  let squared = map(xs, (x: Int) => math.square(x))
+  let evens = filter(xs, (x: Int) => x % 2 == 0)
+  println("squared_sum = #{int_to_string(list.sum(squared))}")
+  println("evens_sum = #{int_to_string(list.sum(evens))}")
+}

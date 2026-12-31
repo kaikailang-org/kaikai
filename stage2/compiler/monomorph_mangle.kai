@@ -1,0 +1,161 @@
+#[doc("Instance naming and bound resolution: the mangled name of a specialisation, the bounds it must satisfy and the operator checks on them.")]
+
+import compiler.ast
+import compiler.ast_decl
+import compiler.ast_ids
+import compiler.type_text
+import compiler.written
+import compiler.symtab
+import compiler.spec_names
+import compiler.kinds
+import compiler.util
+import compiler.infer_unit_tables
+import compiler.scalar_ty
+import compiler.impl_identity
+import compiler.protos_derive_check
+import compiler.core_refs
+import compiler.fn_index
+
+#[doc("The name of the specialisation of `name` at `tys` and `units`.")]
+pub(pkg) fn mono_mangle_name(tab: SymTab, name: String, tys: [Ty], units: [UnitExprT]) : String {
+  let ty_part = match tys {
+    [] -> ""
+    [_h, ..._rest] ->
+      concat_all(["__mono__", string_join(map(tys, t => mono_mangle_ty(tab, t)), "__")])
+  }
+  # Encode the unit-tparam tuple after the type-tparam
+  # tuple. Empty units means no per-unit specialisation (the common
+  # case). For `impl[u: Measure] Show for Real<u>` and friends, two
+  # specs binding `u` to USD and EUR mangle distinctly via
+  # `__umono__USD` / `__umono__EUR`. The rendering uses the same
+  # canonical-unit display as `unit_name(x)` so emit and rewrite
+  # agree on the suffix string.
+  let u_part = match units {
+    [] -> ""
+    [_h, ..._rest] -> concat_all(["__umono__", string_join(map(units, mono_mangle_unit), "__")])
+  }
+  concat_all([name, ty_part, u_part])
+}
+
+#[doc("The name of a copy: `text`, the function and the types it is at, and the digest of its code.")]
+pub(pkg) fn copy_name(text: String, digest: String) : String =
+  concat_all([text, copy_mark(), digest])
+
+#[doc("What stands before the digest in the name of a copy.")]
+pub(pkg) fn copy_mark() : String = "__copy__"
+
+fn mono_mangle_ty(tab: SymTab, t: Ty) : String {
+  match t {
+    TyInt -> "Int"
+    TyReal -> "Real"
+    TyBool -> "Bool"
+    TyString -> "String"
+    TyChar -> "Char"
+    TyUnit -> "Unit"
+    TyByte -> "Byte"
+    TyInt32 -> "Int32"
+    TyUInt32 -> "UInt32"
+    TyUInt64 -> "UInt64"
+    TyInt128 -> "Int128"
+    TyHandle -> "Handle"
+    TyListT(inner) -> concat_all(["L_", mono_mangle_ty(tab, inner), "_E"])
+    TyFnT(ps, ret, _) -> concat_all([
+      "F_",
+      string_join(map(ps, p => mono_mangle_ty(tab, p)), "_"),
+      "_R_",
+      mono_mangle_ty(tab, ret),
+      "_E"
+    ])
+    TyCon(s, tas) -> {
+      match tas {
+        [] -> sym_tok(rt_name(tab, s))
+        [_h, ..._rest] -> concat_all([
+          sym_tok(rt_name(tab, s)),
+          "_O_",
+          string_join(map(tas, a => mono_mangle_ty(tab, a)), "_"),
+          "_C"
+        ])
+      }
+    }
+    TyVarT(_) -> "TVAR"
+    # a resolved shape app never reaches the mangler (apply/subst erase
+    # it to the concrete constructor); an unresolved one in a key is a
+    # bug, flagged like `TVAR`.
+    TyShapeApp(_, arg) -> concat_all(["SVAR_", mono_mangle_ty(tab, arg)])
+    TyAny -> "Any"
+    TyNothing -> "Nothing"
+    # A unit is erased at run time but not in a body: protocol dispatch on
+    # `Real<m>` picks the per-unit impl, so each unit is its own instance.
+    # A fixed-width `Vec[e]<n>` is a length, not a unit: its inline layout
+    # differs per `n`.
+    TyDimT(base, u) -> if ty_is_fixed_vec(t) {
+      concat_all([mono_mangle_ty(tab, base), "_D", int_to_string(fixed_vec_n(t))])
+    } else {
+      concat_all([mono_mangle_ty(tab, base), "_U_", mono_mangle_unit(u)])
+    }
+    # Anonymous refinements mangle as their base; an aliased one gets `_A_`
+    # and keeps its own impls.
+    TyRefineT(base, _, al) -> match al {
+      Some(a) -> concat_all([mono_mangle_ty(tab, base), "_A_", sym_tok(rt_name(tab, a))])
+      None -> mono_mangle_ty(tab, base)
+    }
+    # Mangle a union as `U_<part1>_<part2>_..._E`
+    # using the canonical component order. The leading `U_` and
+    # trailing `_E` bracket the spec the same way `L_..._E` brackets
+    # a list, so distinct unions never collide with each other or
+    # with primitive mangles even when their component manglings
+    # rearrange.
+    TyUnion(parts) -> concat_all([
+      "U_",
+      string_join(map(parts, p => mono_mangle_ty(tab, p)), "_"),
+      "_E"
+    ])
+  }
+}
+
+fn mono_mangle_unit(u: UnitExprT) : String {
+  let cu = unit_canon(u)
+  match cu {
+    UVar(_) -> "TUVAR"
+    UOne -> "1"
+    _ -> mono_mangle_unit_ident(unit_key(cu))
+  }
+}
+
+fn mono_mangle_unit_ident(s: String) : String =
+  mono_mangle_unit_ident_loop(s, 0, string_length(s), [])
+
+fn mono_mangle_unit_ident_loop(s: String, i: Int, n: Int, acc: [String]) : String {
+  if i >= n {
+    concat_all(list_reverse(acc))
+  } else {
+    let c = unwrap_or(char_at(s, i), ' ')
+    let piece = match c {
+      '*' -> "_x_"
+      '/' -> "_d_"
+      '^' -> "_p_"
+      '(' -> "_l_"
+      ')' -> "_r_"
+      ' ' -> "_s_"
+      '_' -> "$u"
+      _ -> string_slice(s, i, 1)
+    }
+    mono_mangle_unit_ident_loop(s, i + 1, n, [piece, ...acc])
+  }
+}
+
+#[doc("An error only an instantiation shows: the message and the place of the call.")]
+pub(pkg) type BoundViolation = BV(String, Int, Int)
+
+#[doc("A source position.")]
+pub(pkg) type LineCol = MoLC(Int, Int)
+
+#[doc("True when the scalar `head` has a bundled impl of the core protocol `cp`.")]
+pub(pkg) fn head_has_builtin_impl(cp: CoreProto, head: DispHead) : Bool = match head {
+  DhScalar(t) -> match scalar_ty_name(t) {
+    Some(n) -> derive_builtin_impl(cp, n)
+    None -> false
+  }
+  DhSym(_) -> false
+  DhAlias(_, base) -> head_has_builtin_impl(cp, base)
+}

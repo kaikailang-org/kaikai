@@ -1,0 +1,16 @@
+# fixture: test
+# A bare cross-module name (`repeat` is exported by both
+# `string.repeat(String, Int)` and `list.repeat(a, Int)`) used inline in a
+# comparison / `assert` argument inside a `test` body narrows by the first
+# arg's type.
+#
+# Compiled with `--test`; the runner prints the pass/fail summary that
+# `bare_narrow_in_assert.out.expected` pins.
+
+test "bare repeat narrows inline in assert" {
+  let r = repeat("x", 3)  # bare + let: anchored
+  assert r == "xxx"
+  assert repeat("x", 3) == "xxx"  # bare inline: narrows too
+}
+
+fn main() : Int = 0

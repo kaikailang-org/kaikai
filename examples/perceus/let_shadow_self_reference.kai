@@ -1,0 +1,27 @@
+# `let x = f(x)` shadowing an outer `x`, in the C-direct backend: C's
+# declarator rule puts the new `kair_x` / `kai_x` in scope inside its own
+# initialiser, so the RHS goes into a uniquely named temp BEFORE the
+# shadowing declaration. Covers the raw-Int and boxed paths.
+
+fn dbl(n: Int) : Int = n + n
+
+fn tag(s: String) : String = s ++ "!"
+
+fn main() {
+  let n = 10
+  let n2 = {
+    let n = dbl(n)
+    n  # inner = dbl(outer 10) = 20
+  }
+  let s = "a"
+  let s2 = {
+    let s = tag(s)
+    s  # inner = tag(outer "a") = "a!"
+  }
+
+  Stdout.print(int_to_string(n))  # outer, unclobbered: 10
+  Stdout.print(int_to_string(n2))  # raw-Int self-ref shadow: 20
+  Stdout.print(s)  # outer: a
+  Stdout.print(s2)  # boxed self-ref shadow: a!
+  0
+}

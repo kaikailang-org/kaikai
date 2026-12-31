@@ -1,0 +1,26 @@
+# `variants[T]()` enumerates the constructors of a nullary-only sum
+# type `T` at compile time, as `[T]` in declaration order. The typer
+# requires `T` to be a declared sum type with every variant nullary.
+
+type Suit = Hearts | Diamonds | Clubs | Spades
+
+fn show_suit(s: Suit) : String = match s {
+  Hearts -> "H"
+  Diamonds -> "D"
+  Clubs -> "C"
+  Spades -> "S"
+}
+
+fn print_all(xs: [Suit]) : Unit / Stdout = match xs {
+  [] -> Stdout.print("done")
+  [h, ...rest] -> {
+    Stdout.print(show_suit(h))
+    print_all(rest)
+  }
+}
+
+fn main() : Int / Stdout {
+  let all = variants[Suit]()
+  print_all(all)
+  0
+}

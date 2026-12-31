@@ -1,0 +1,12 @@
+# Negative fixture: bare prelude `exit(code)` raises `Process` on the
+# caller's row (docs/effects-stdlib.md §`Process`), so a helper that
+# calls it without declaring `/ Process` must be rejected. The check
+# sits in a non-main helper because `main`'s empty row absorbs
+# `Process`.
+
+pub fn die() : Nothing = exit(1)
+
+fn main() : Int {
+  let _ = die()
+  0
+}

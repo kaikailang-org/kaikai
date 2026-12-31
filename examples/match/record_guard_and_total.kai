@@ -1,0 +1,16 @@
+# A guarded record arm followed by a total one: the guarded arm must still
+# route through the `PRecord` test, not a `KAI_VARIANT` tag test.
+
+type P = { x: Int, y: Int }
+
+fn classify(p: P) : String =
+  match p {
+    P { x, y } if x == 0 and y == 0 -> "origin"
+    P { x: _, y: _ } -> "other"
+  }
+
+fn main() : Int / Console {
+  print(classify(P { x: 0, y: 0 }))
+  print(classify(P { x: 1, y: 2 }))
+  0
+}

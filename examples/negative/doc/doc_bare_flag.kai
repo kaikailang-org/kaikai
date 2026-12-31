@@ -1,0 +1,6 @@
+# Negative fixture: the bare-flag form `#[doc(hidden)]` is rejected.
+
+#[doc(hidden)]
+pub fn f() : Int = 1
+
+fn main() : Int = f()

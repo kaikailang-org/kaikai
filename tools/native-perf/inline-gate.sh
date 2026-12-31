@@ -1,0 +1,142 @@
+#!/bin/sh
+# native-perf/inline-gate.sh — assert the native backend inlines the runtime's
+# HOT-PATH ops into the caller.
+#
+# The native emitter stamps every program function with the runtime bitcode's
+# host target-cpu/features so `areInlineCompatible` lets the opt pipeline fold
+# the `kaix_*` runtime ops into the caller. Without that stamp the inliner
+# refuses EVERY runtime-op inline on a legality (not cost) basis, and the
+# rb-tree hot loop pays a call per field read / re-box — the ~6x instruction /
+# ~2.7x wall native-vs-C blow-up.
+#
+# Only the HOT-PATH `kaix_*` calls count (RC dup/drop and slot/field/variant
+# reads), not the total: under separate compilation the runtime's singletons are `external`, so `is_nil`/`is_cons`
+# stay as calls there, a structural floor that does not move wall time. A
+# wall-time backstop catches an inlining success that still regresses.
+#
+# Native-only. SKIP where libLLVM is absent (no native backend to gate).
+set -eu
+_ZO_DOCTOR=0; export _ZO_DOCTOR
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+KAI="${KAI:-$ROOT/bin/kai}"
+SRC="$ROOT/examples/perceus/rb_tree_bench.kai"
+# The hot-path ops the navigation loop runs per node: RC dup/drop and the
+# variant/field/slot reads. This whitelist is the observable of "runtime ops
+# inlined into the hot loop"; it is the same class of op runtime_inline.bc is
+# built to fold. A generous ceiling (a handful survive at loop edges); a broken
+# stamp jumps every per-node op back to a call and blows far past it.
+HOT_RE='kaix_(internal_dup|internal_drop|variant_arg|variant_arg_borrow|variant_masked|field_at|int_field|real_field|proj|projkind|tag_of)'
+# A call names one of these ops exactly: a longer runtime symbol that shares the
+# prefix (the cold `kaix_variant_arg_scalar` re-box path) is not a hot op.
+HOT_CALL="(bl|call).*${HOT_RE}([^A-Za-z0-9_]|\$)"
+for _l in "bl	_kaix_variant_arg" "call	401a20 <kaix_variant_arg>" "bl	_kaix_internal_dup"; do
+  printf '%s\n' "$_l" | grep -qE "$HOT_CALL" \
+    || { echo "native-perf/inline-gate: self-test FAIL — '$_l' is a hot-path call and must count"; exit 1; }
+done
+for _l in "bl	_kaix_variant_arg_scalar" "call	401a20 <kaix_variant_arg_scalar>"; do
+  if printf '%s\n' "$_l" | grep -qE "$HOT_CALL"; then
+    echo "native-perf/inline-gate: self-test FAIL — '$_l' is not a hot op and must not count"; exit 1
+  fi
+done
+THRESHOLD="${INLINE_GATE_THRESHOLD:-50}"
+
+LLVM_CONFIG="${LLVM_CONFIG:-llvm-config}"
+if ! command -v "$LLVM_CONFIG" >/dev/null 2>&1; then
+  echo "native-perf/inline-gate: SKIP (llvm-config not in PATH; no native backend)"
+  exit 0
+fi
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+BIN="$TMP/rb_native"
+
+# A unit needs the sep-comp runtime bitcode to inline the hot ops; without it
+# every unit falls back to runtime-owner
+# calls and this gate fails on the un-inlined count. Fail LOUD and specific if
+# the bc is missing (a build/artifact gap) rather than as a confusing high count.
+BC_INLINE=""
+for _c in "$ROOT/stage0/runtime_inline.bc" "$ROOT/share/kaikai/include/runtime_inline.bc"; do
+  [ -f "$_c" ] && { BC_INLINE="$_c"; break; }
+done
+if [ -z "$BC_INLINE" ]; then
+  echo "::error::native-perf/inline-gate FAIL — runtime_inline.bc missing;"
+  echo "  the units cannot inline the runtime (run gen-runtime-bc.sh /"
+  echo "  ship stage0/runtime_inline.bc in the build artifact)."
+  exit 1
+fi
+
+"$KAI" build --backend=native "$SRC" -o "$BIN" >/dev/null 2>"$TMP/build.err" || {
+  echo "native-perf/inline-gate FAIL — native build failed:"; cat "$TMP/build.err"; exit 1
+}
+
+# Count residual hot-path `bl <kaix_*>` call sites. macOS ships `otool`; Linux
+# CI uses `objdump`. Both mangle the runtime symbols with a leading `_` on
+# Mach-O and none on ELF, so match the hot-path names anywhere in the operand.
+if command -v otool >/dev/null 2>&1; then
+  DISASM="otool -tV"
+elif command -v objdump >/dev/null 2>&1; then
+  DISASM="objdump -d"
+else
+  echo "native-perf/inline-gate: SKIP (no otool/objdump to disassemble)"
+  exit 0
+fi
+CALLS="$($DISASM "$BIN" | grep -cE "$HOT_CALL" || true)"
+
+echo "native-perf/inline-gate: residual hot-path kaix_ calls = $CALLS (threshold $THRESHOLD)"
+if [ "$CALLS" -gt "$THRESHOLD" ]; then
+  echo "::error::native-perf/inline-gate FAIL — $CALLS hot-path kaix_ calls exceeds $THRESHOLD;"
+  echo "  the emitter is no longer stamping host target-features or"
+  echo "  runtime_inline.bc is not being merged, so the inliner"
+  echo "  cannot fold the per-node runtime ops (see kai_llvm_stamp_host_features /"
+  echo "  kai_llvm_link_runtime_bc_modular)."
+  exit 1
+fi
+echo "native-perf/inline-gate OK — hot-path runtime ops inline into the loop."
+
+# Perf backstop: the native binary must run within a margin of the C build of
+# the same program. Catches an inline that "succeeded" by the count but
+# regressed via merge code-bloat. This is a SECONDARY, best-effort check —
+# the hot-path count above is the primary gate. Margin 1.4x + 0.1s (a lost
+# inline is ~2x). CPU time, alternating the two binaries: on a busy runner
+# wall time charges the wait to whichever ran during the burst.
+if command -v /usr/bin/time >/dev/null 2>&1; then
+  "$KAI" build --backend=c "$SRC" -o "$TMP/rb_c" >/dev/null 2>&1 || true
+  if [ -x "$TMP/rb_c" ]; then
+    cpu() { { /usr/bin/time -p "$1" >/dev/null; } 2>&1 | awk '/^user/{u=$2} /^sys/{s=$2} END{if (u != "") print u + s}'; }
+    lower() { if [ -z "$1" ] || awk "BEGIN{exit !($2 < $1)}" 2>/dev/null; then echo "$2"; else echo "$1"; fi; }
+    NAT=""; REF=""
+    for _i in 1 2 3; do
+      _t="$(cpu "$BIN")"; [ -n "$_t" ] && NAT="$(lower "$NAT" "$_t")"
+      _t="$(cpu "$TMP/rb_c")"; [ -n "$_t" ] && REF="$(lower "$REF" "$_t")"
+    done
+    if [ -n "$NAT" ] && [ -n "$REF" ]; then
+      echo "native-perf/inline-gate: cpu native=${NAT}s c=${REF}s"
+      if awk "BEGIN{exit !($NAT > $REF * 1.4 + 0.1)}" 2>/dev/null; then
+        echo "::error::native-perf/inline-gate FAIL — native ${NAT}s regressed past C ${REF}s * 1.4;"
+        echo "  the hot-path inlined but CPU time regressed (merge bloat / cache-miss path)."
+        exit 1
+      fi
+      echo "native-perf/inline-gate OK — native CPU time within margin of C."
+    fi
+  fi
+fi
+
+# Variant fast-path gate: a primitive-slot ctor (RBNode's Int keys) must carry
+# a non-zero i64 mask in the KIR, so construction routes through the typed
+# masked entry instead of the cold `kai_variant_u` (its immortal-args hash
+# scan). The masked entry is alwaysinline'd into the hot loop, so the binary
+# shows no call to count — the KIR text is the observable: a mask regression
+# (ls_ctor_mask) prints `m0` here.
+KAIC2="$ROOT/stage2/kaic2"
+EDITION_FLAG="--edition $(cat "$ROOT/EDITION")"
+MASKED_CON="$("$KAIC2" $EDITION_FLAG --path "$ROOT/stdlib" --emit=kir "$SRC" 2>/dev/null \
+  | grep -cE 'con RBNode #[^ ]+ m[1-9][0-9]*' || true)"
+echo "native-perf/inline-gate: masked RBNode ctors in KIR = $MASKED_CON (expect > 0)"
+if [ "$MASKED_CON" -eq 0 ]; then
+  echo "::error::native-perf/inline-gate FAIL — RBNode constructs with mask 0;"
+  echo "  primitive-slot ctors reverted to the cold all-pointer path (see"
+  echo "  nemit_con / ls_ctor_mask)."
+  exit 1
+fi
+echo "native-perf/inline-gate OK — primitive-slot ctors carry the i64 mask."

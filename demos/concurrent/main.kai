@@ -1,0 +1,62 @@
+# demos/concurrent — structured concurrency integration demo.
+#
+# Combines four pieces:
+#   - nursery        structured-concurrency scope
+#   - spawn.spawn    spawn child fibers
+#   - Actor[Status]  supervisor's typed mailbox
+#   - Cancel handler cleanup region
+#
+# Pattern: a "supervisor" (the main fiber, with its own mailbox)
+# launches three workers inside a nursery, each reports its result
+# through an Actor.send back to the supervisor's pid, then the
+# supervisor drains the mailbox and prints the summary. A wrapping
+# `with Cancel` block shows the cleanup region — no `Cancel.raise()`
+# lands in this demo's body, so the cleanup arm stays untaken; the
+# scope shape is the same one the runtime exercises when a sibling
+# crash propagates through Link.
+#
+# Scheduling is cooperative: spawn.spawn enqueues a fiber READY, and
+# await/receive/yield/cancel are the swap points. See demos/ping_pong/ for a
+# round-robin interleaving demo (A:1 B:1 C:1 A:2 B:2 C:2 ...) that makes the
+# cooperative semantics visible.
+
+import actor
+import spawn
+
+type Status = Done(Int)
+
+fn job_a() : Status = Done(7)
+
+fn job_b() : Status = Done(13)
+
+fn job_c() : Status = Done(20)
+
+fn print_status(s: Status) : Unit / Console = match s {
+  Done(v) -> Console.print(int_to_string(v))
+}
+
+fn main() : Int / Console + Spawn + Cancel {
+  Console.print("supervisor up")
+  let r = handle {
+    with_mailbox {
+      nursery {
+        Actor.send(Actor.self(), spawn.await(spawn.spawn(job_a)))
+        Actor.send(Actor.self(), spawn.await(spawn.spawn(job_b)))
+        Actor.send(Actor.self(), spawn.await(spawn.spawn(job_c)))
+        print_status(Actor.receive())
+        print_status(Actor.receive())
+        print_status(Actor.receive())
+        Console.print("all jobs reported")
+        0
+      }
+    }
+  } with Cancel {
+    raise(resume) -> {
+      Console.print("supervision cancelled — cleanup ran")
+      99
+    }
+  }
+  Console.print("supervisor done")
+  Console.print(int_to_string(r))
+  0
+}
