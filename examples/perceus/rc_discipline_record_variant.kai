@@ -1,0 +1,42 @@
+# RC discipline for record + variant emit: record construction, field access,
+# `let` record destructuring, variant construction + destructuring. No record
+# or variant may leak.
+
+type Point = { x: Int, y: Int }
+
+type Box = { p: Point, label: String }
+
+type Maybe = Yes(Int) | No
+
+fn make_point(a: Int, b: Int) : Point = Point { x: a, y: b }
+
+fn read_x(p: Point) : Int = p.x
+
+fn destructure_box(b: Box) : Int {
+  let { p: { x, y }, label: _ } = b
+  x + y
+}
+
+fn classify(m: Maybe) : Int = match m {
+  Yes(n) -> n
+  No -> 0
+}
+
+fn main() : Int / Console {
+  # record literal + field access: `make_point` allocates, `read_x`
+  # consumes via field access. With the EField fix, both record
+  # temporaries balance.
+  let s1 = read_x(make_point(3, 4))
+
+  # record destructuring let: the composite Box temporary feeds
+  # `destructure_box`; inside, the destructuring let releases the
+  # temp after the binders own their slices.
+  let s2 = destructure_box(Box { p: Point { x: 10, y: 20 }, label: "origin" })
+
+  # variant ctor + destructure: each result is consumed by `classify` via match.
+  let s3 = classify(Yes(5))
+  let s4 = classify(No)
+
+  print(int_to_string(s1 + s2 + s3 + s4))
+  0
+}

@@ -1,0 +1,8 @@
+# Negative fixture (FFI surface validation): an `extern "C" fn`
+# declaration omits the `/ Ffi` row. Every extern site must surface the
+# `Ffi` capability. The parser must reject the declaration before
+# lowering to a DFn shim.
+
+extern "C" fn puts(s: String) : Int
+
+fn main() : Int = puts("hi")

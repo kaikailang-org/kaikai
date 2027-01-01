@@ -1,0 +1,15 @@
+# Stdlib HOFs over one list: `list.map` and `list.filter` (runtime externs
+# that consume their function) and `list.foldl` (`^f`, borrow-through, no
+# closure RC per element). Asserts the functional result; the counter gate
+# bounds the RC traffic.
+
+fn main() : Int / Stdout {
+  let xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  let doubled = list.map(xs, x => x * 2)
+  let evens = list.filter(xs, x => x % 2 == 0)
+  let total = list.foldl(xs, 0, (acc, x) => acc + x)
+  # sum(doubled)=110, len(evens)=5, total=55 → 110 + 5 + 55 = 170
+  let s = list.foldl(doubled, 0, (acc, x) => acc + x)
+  Stdout.print(int_to_string(s + list.length(evens) + total))
+  0
+}

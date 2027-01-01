@@ -1,0 +1,7 @@
+# Negative: `import ?name` reports a clear error when the symbol index finds no
+# match. The index scans only known stdlib modules and modules already imported
+# by name; without `--path stdlib` even the stdlib scan finds nothing.
+
+import ?nosuchsymbol
+
+fn main() : Int = 0

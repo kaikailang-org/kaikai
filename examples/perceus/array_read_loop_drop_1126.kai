@@ -1,0 +1,34 @@
+# The tail-recursive read loop must drop its re-threaded Array container.
+# `read(a, i, n, acc)` borrows `a[i].x` and re-threads `a` through the
+# self-tail-call: the re-thread transfers raw (no dup) and the base arm's
+# exit drop reclaims the array and, transitively, its records. `workload`
+# binds the result with `let` so the array dies inside the fn and exit
+# liveness cannot mask a leak. `leaked` must stay independent of N (gated
+# under KAI_TRACE_RC); the golden asserts the sum.
+
+type P = { x: Int }
+
+fn fill(a: Array[P], i: Int, n: Int) : Unit / Mutable {
+  if i >= n {
+    ()
+  } else {
+    a[i] := P { x: i }
+    fill(a, i + 1, n)
+  }
+}
+
+fn read(a: Array[P], i: Int, n: Int, acc: Int) : Int {
+  if i >= n { acc } else { read(a, i + 1, n, acc + a[i].x) }
+}
+
+fn workload() : Int / Mutable {
+  let a = array_make(1000, P { x: 0 })
+  fill(a, 0, 1000)
+  let total = read(a, 0, 1000, 0)
+  total
+}
+
+fn main() : Int / Stdout + Mutable {
+  Stdout.print(int_to_string(workload()))
+  0
+}

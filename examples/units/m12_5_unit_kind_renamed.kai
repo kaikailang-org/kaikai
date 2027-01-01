@@ -1,0 +1,13 @@
+# The unit-of-measure kind is `Measure`; `Unit` is the void type.
+# `[u: Unit]` in kind position must fail with a diagnostic that names
+# `Measure`.
+
+unit USD
+
+pub fn double[u: Unit](x: Real<u>) : Real<u> = x + x
+
+pub fn main() : Unit = {
+  let p : Real<USD> = 100.0<USD>
+  let _ = double(p)
+  print("unreachable")
+}

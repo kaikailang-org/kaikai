@@ -1,0 +1,17 @@
+# BinSerialize round-trip budget.
+#
+# Wall-time ceiling for `tools/bench-binserialize-roundtrip.kai`,
+# which runs 100 decodes over a 500-node / ~40 KB payload. The
+# gate sits in Tier 2 (`make daily` → `test-binserialize-budget`)
+# because perf telemetry belongs at the daily cadence, not at the
+# per-PR Tier 1 gate.
+#
+# Format: a single integer = ceiling in milliseconds for the 100-
+# decode total wall-time. Per-decode cost = ceiling / 100.
+#
+# The ceiling (60 ms per decode) leaves wide headroom for CI noise,
+# ASAN runs and incidental RC work.
+#
+# Ratchet down on improvement, ratchet up only with a justification
+# in the commit message.
+6000

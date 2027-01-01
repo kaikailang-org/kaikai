@@ -1,0 +1,38 @@
+# MIXED raw/boxed signature: `insert(t: Tree, k: Int, depth: Int)` has a
+# boxed Tree param beside raw Int k/depth, so the native backend emits
+# `define ptr @insert(ptr, i64, i64)`. `insert` recurses modulo cons
+# (`Node(insert(l, …), v, r)`), which runs the TRMC back-edge under a partial
+# raw mask: the back-edge must store by slot type, since a boxed `ptr` store
+# into a raw `i64` alloca silently miscompiles.
+type Tree = Leaf | Node(Tree, Int, Tree)
+
+fn insert(t: Tree, k: Int, depth: Int) : Tree =
+  if depth == 0 {
+    t
+  } else {
+    match t {
+      Leaf -> Node(Leaf, k, Leaf)
+      Node(l, v, r) ->
+        if k < v {
+          Node(insert(l, k, depth - 1), v, r)
+        } else {
+          Node(l, v, insert(r, k, depth - 1))
+        }
+    }
+  }
+
+fn sum_tree(t: Tree) : Int = match t {
+  Leaf -> 0
+  Node(l, v, r) -> sum_tree(l) + v + sum_tree(r)
+}
+
+fn build(t: Tree, k: Int, n: Int) : Tree =
+  if n == 0 {
+    t
+  } else {
+    build(insert(t, k * 31 + n, 8), k + 1, n - 1)
+  }
+
+fn main() : Unit / Stdout {
+  Stdout.print("#{sum_tree(build(Leaf, 1, 50))}")
+}

@@ -1,0 +1,14 @@
+# Base-type provenance: the `!= 0` predicate of `requires_help_narrow` on an
+# `Int` parameter. The help line must read `Int where != 0`: the base type comes
+# from the declared annotation, not from the literal `0`.
+
+fn step(n: Int) : Int
+  requires n != 0
+{
+  100 / n
+}
+
+fn main() : Unit / Stdout {
+  let z = 0
+  Stdout.print("q=#{int_to_string(step(z))}")
+}

@@ -1,0 +1,33 @@
+# A block `let` binder with two or more non-lambda reads gets an exit
+# `__perceus_drop`: `let v = A([..])` followed by two `match v` arms must end
+# with variant live=0 in the strict report.
+#
+# The payload must be non-immortal (the `[seed, seed+1, seed+2]` cons list),
+# or the immortal cache masks the rc lifecycle.
+
+type V = A([Int]) | B(Int)
+
+fn use_twice(seed: Int) : Int {
+  let v = A([seed, seed + 1, seed + 2])
+  let _ = match v {
+    A(xs) -> match xs {
+      [h, ..._] -> h
+      [] -> 0
+    }
+    B(n) -> n + 1
+  }
+  let _ = match v {
+    A(xs) -> match xs {
+      [_, m, ..._] -> m
+      _ -> 0
+    }
+    B(n) -> n + 3
+  }
+  0
+}
+
+fn main() : Int / Console {
+  let r = use_twice(7)
+  print(int_to_string(r))
+  0
+}

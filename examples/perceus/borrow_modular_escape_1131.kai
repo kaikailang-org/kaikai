@@ -1,0 +1,17 @@
+# A child extracted from a borrowed scrutinee that ESCAPES (returned, stored,
+# passed owned) is an interior pointer of the parent, so borrow inference
+# must refuse the borrow on an escaping arm. `#[derive(Show)]` over a record
+# with a unit-typed field makes the compiler run that inspect-then-escape
+# shape; a compiler built with `--emit=c-modular` (donation off) is where a
+# wrong borrow shows as a use-after-free (test-perceus-1131-modular-escape).
+
+unit USD
+
+#[derive(Show)]
+type Money = { amount: Real<USD> }
+
+fn main() : Int / Stdout {
+  let m = Money { amount: 42.0<USD> }
+  Stdout.print(m |> show())
+  0
+}

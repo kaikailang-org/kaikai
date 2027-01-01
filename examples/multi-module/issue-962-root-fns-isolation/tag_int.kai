@@ -1,0 +1,2 @@
+#[doc("Tag an Int — the other narrowing candidate for the bare `tag`.")]
+pub fn tag(n: Int) : String = "INT"

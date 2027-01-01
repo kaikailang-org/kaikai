@@ -1,0 +1,48 @@
+# Parameterised handler outer + self-delegating handler inner, where the outer's
+# state is read once and passed to a consuming sink in the inner clause: that
+# single read must dup the state, or the sink frees the handler's slot.
+#
+# This is the "Reader" arm of the shape in `r11_repro.kai` ("Carrier"). Both are
+# kept so a regression that shows under only one effect name still fails
+# tier1-asan.
+
+import trace
+
+effect Reader[t] {
+  ask() : t
+}
+
+pub fn with_log_prefix_via_reader[r, e](
+  prefix: String,
+  body: () -> r / Trace + e
+) : r / Trace + e {
+  handle {
+    handle {
+      body()
+    } with Trace {
+      log(msg, resume) -> {
+        Trace.log(Reader.ask() ++ ": " ++ msg)
+        resume(())
+      }
+      checkpoint(name, resume) -> {
+        Trace.log(Reader.ask() ++ ": checkpoint: " ++ name)
+        resume(())
+      }
+      return(x) -> x
+    }
+  } with Reader[String](prefix) {
+    # Single read of `state`: it must dup.
+    ask(resume) -> resume(state)
+    return(x) -> x
+  }
+}
+
+fn worker() : Unit / Trace {
+  Trace.log("first")
+  Trace.log("second")
+  Trace.log("third")
+}
+
+fn main() : Unit / Stdout = with_trace_default {
+  with_log_prefix_via_reader("P", worker)
+}
