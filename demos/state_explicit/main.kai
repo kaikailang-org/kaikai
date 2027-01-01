@@ -1,0 +1,20 @@
+# Mutable counter via the parametric `State[Int]` effect, calling
+# State.get / State.set explicitly.
+
+fn tick() : Unit / State[Int] {
+  State.set(State.get() + 1)
+}
+
+fn main() : Unit / Console {
+  let final = handle {
+    tick()
+    tick()
+    tick()
+    State.get()
+  } with State[Int](0) {
+    get(resume) -> resume(state)
+    set(v, resume) -> resume((), v)
+    return(x) -> x
+  }
+  Console.print("count: #{int_to_string(final)}")
+}

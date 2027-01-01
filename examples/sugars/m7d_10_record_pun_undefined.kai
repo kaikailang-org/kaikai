@@ -1,0 +1,8 @@
+# Punning requires the binding in scope: `{ nope }` expands to `{ nope: nope }`,
+# which fails name resolution.
+
+type Pt = { x: Int }
+
+fn main() : Pt {
+  Pt { nope }
+}

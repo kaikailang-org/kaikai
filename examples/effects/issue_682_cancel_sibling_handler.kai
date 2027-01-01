@@ -1,0 +1,32 @@
+# `Spawn.cancel(target)` from a sibling fiber runs the user-installed
+# `with Cancel` handler in the target before the fiber terminates: a cancel
+# delivered at a yield point dispatches through the handler in scope, exactly as
+# a direct `Cancel.raise()` does, and goes to `cancel_pad` when there is none.
+
+import spawn
+import time
+
+fn worker() : Unit / Cancel + Stdout + Clock =
+  handle {
+    Stdout.print("worker: parking")
+    time.sleep(time.seconds(10))
+    Stdout.print("worker: woke (should not see this)")
+  } with Cancel {
+    raise(resume) -> Stdout.print("worker: cancelled cleanly")
+  }
+
+fn canceller(target: Fiber[Unit]) : Unit / Clock + Spawn + Cancel + Stdout {
+  time.sleep(time.millis(300))
+  Stdout.print("canceller: cancelling")
+  Spawn.cancel(target)
+}
+
+fn main() : Int / Spawn + Cancel + Stdout + Clock {
+  nursery { n ->
+    let w = n.spawn(worker)
+    let _ = n.spawn(() => canceller(w))
+    n.await(w)
+  }
+  Stdout.print("main: done")
+  0
+}

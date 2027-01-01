@@ -1,0 +1,29 @@
+# A user `NB_FragR` must not collide with the private type of the same name and
+# arity in `regexp.engine`: the user-side match works and the regex pipeline
+# still type-checks.
+
+type NB_FragR
+  = LocalA
+  | LocalB
+
+import regexp
+
+fn classify(x: NB_FragR) : Int = match x {
+  LocalA -> 1
+  LocalB -> 2
+}
+
+fn main() : Unit / Stdout {
+  # Exercise the user-side type.
+  let user_n = classify(LocalA) + classify(LocalB)
+  # Exercise the prelude-side type: `regexp.compile` runs the matches on
+  # regexp's own `NB_FragR`.
+  let matched = match regexp.compile("a(b|c)+d") {
+    Ok(re) -> match regexp.find(re, "abccbd") {
+      Some(_) -> 1
+      None -> 0
+    }
+    Err(_) -> 0
+  }
+  println("user=#{int_to_string(user_n)} match=#{int_to_string(matched)}")
+}

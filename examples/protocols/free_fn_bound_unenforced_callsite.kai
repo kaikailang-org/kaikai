@@ -1,0 +1,13 @@
+# A `[T: Eq]` bound on a free fn is a precondition on the caller's type,
+# enforced at the concrete call site even when the body never dispatches the
+# bounded op: `f` ignores `eq`, yet `Q` (no `Eq` impl) is rejected at the call
+# site, not inside the callee.
+
+type Q = { v: (Int) -> Int }
+
+fn f[t: Eq](xs: [t]) : Int = 0
+
+fn main() : Int {
+  let _ = f([Q { v: (x: Int) => x }])
+  0
+}

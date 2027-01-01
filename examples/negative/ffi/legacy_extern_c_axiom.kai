@@ -1,0 +1,10 @@
+# Negative fixture (FFI contract): the `[<extern_c>] axiom` syntax is
+# not supported. Source using it must be rejected with a migration
+# message pointing to `extern "C" fn`.
+
+[<extern_c>]
+axiom puts(s: String) : Int / Ffi
+
+fn main() : Unit / Ffi = {
+  let _ = puts("never reached")
+}

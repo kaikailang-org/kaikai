@@ -1,0 +1,18 @@
+# A newline between two trailing-lambda blocks does not attach the second: the
+# first `{ ... }` is consumed and the next is a standalone block expression.
+#
+# `apply_one` takes one trailing lambda; the `{ ... }` on the following line must
+# parse as a separate statement bound to `extra`, not as a second trailing
+# lambda.
+
+fn apply_one(f: () -> Int) : Int = f()
+
+fn main() : Int / Console {
+  let result = apply_one { 7 }
+  let extra =
+    {
+      9  # standalone block on its own line — value 9
+    }
+  print("#{result + extra}")  # expected: 16
+  0
+}

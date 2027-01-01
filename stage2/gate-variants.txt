@@ -1,0 +1,541 @@
+# Declared backend gates: one row per generated test target, run by
+# tools/fixture-gate.sh from stage2/. Row layout and options are documented
+# in that script. A fixture list is comma-separated; each fixture's golden
+# is its `.out.expected` sibling.
+#
+#   <target> <native|asan> <fixture[,fixture...]> [option ...]
+#
+# `native` rows need libLLVM, so they run in tier1-native (the tier1 shard's
+# kaic2 is C-only). Move sets and drops are planted by the shared perceus pass,
+# so a native row guards the KIR lowering of the same decision. `asan` rows run
+# with ASAN+UBSan and leak detection off (macOS ASAN has no LSan); leak bounds
+# are `bound=` options. `nocellpool` frees through the real allocator, where the
+# redzone sees a use-after-free that cell-pool recycling would mask.
+
+# Native half — the same loss reproduced on the default backend.
+test-issue-1564-promoted-cell-across-handle-native native examples/effects/issue_1564_promoted_cell_across_discarding_handle.kai
+
+test-numeric-real-nan-native native examples/numeric/real_nan_comparisons.kai
+
+# ASAN+UBSan sibling of test-runtime-shadow — the rename touches
+# the runtime helper bodies, so the asan variant catches a UAF
+# regression introduced by a botched consume / decref edit on
+# `kai_op_*`.
+test-runtime-shadow-asan asan examples/effects/issue_78_runtime_name_shadow.kai
+
+test-securerandom-asan asan examples/stdlib/random_secure_basic.kai
+
+test-trap-exit-cancel-asan asan examples/effects/issue_103_trap_exit_cancel_handler.kai
+
+test-process-basic-asan asan examples/effects/process_basic.kai,examples/effects/process_piped_capture.kai,examples/effects/process_piped_pager.kai,examples/effects/process_piped_epipe.kai,examples/effects/process_piped_big.kai,examples/effects/process_read_stdout_timers.kai,examples/effects/process_piped_stderr.kai,examples/effects/process_write_stdin_timers.kai,examples/effects/process_kill_group.kai
+
+# Crypto: ASAN catches a digest buffer or intermediate window freed twice or too
+# early. UBSan guards SHA-512's 64-bit arithmetic: `sha_add64` / `sha_shl64` /
+# `sha_combine64` decompose and recombine so that `int64_t << k` and
+# `int64_t + int64_t` never overflow signed.
+test-stdlib-crypto-asan asan examples/stdlib/crypto_hash_basic.kai
+test-stdlib-crypto-asan asan examples/stdlib/crypto_kdf.kai
+
+# Regex predicates cross three RC-sensitive shapes: the `~r/.../` pattern string,
+# the `Regex` value passed to `matches`, and the synthesised `__ref_pred_<Type>`
+# called from a match-arm guard. ASAN catches a double-freed pattern or NFA.
+#
+# regex_predicate_basic covers the sigil and the `matches` predicate.
+# regex_subsume_basic / _alpha cover subsumption: a redundant requires assert is
+# dropped while the match-arm narrowing check still runs.
+test-stdlib-regex-predicate-asan asan examples/stdlib/regex_predicate_basic.kai,examples/stdlib/regex_subsume_basic.kai,examples/stdlib/regex_subsume_alpha.kai
+
+test-effects-process_uid-native native examples/effects/process_uid.kai merge
+
+# The fused pipe chain prints the same output on native.
+test-perceus-1134-pipe-fusion-native native examples/perceus/pipe_fusion_purity_1134.kai
+
+# A range-headed terminal fold folds a 1M-wide range in O(1) stack on native
+# (the counting loop is tail-recursive).
+test-perceus-1134-pipe-fusion-terminal-native native examples/perceus/pipe_fusion_terminal_1134.kai
+
+# Lambda-stage fusion: exact output, and the per-element path stays
+# allocation-free on native.
+test-perceus-1143-pipe-fusion-lambda-native native examples/perceus/pipe_fusion_lambda_1143.kai env=KAI_THREADS=1 bound=alloc_total<100
+
+test-perceus-1143-pipe-fusion-ring-native native examples/perceus/pipe_fusion_ring_1143.kai env=KAI_THREADS=1 bound=alloc_total<100
+
+# A lifted `KFnLambda` must drop its owned params (`KDrop` before `KRet`), or a
+# map pipe leaks records. The pipe projects a field, so no nested-closure capture
+# is involved.
+test-perceus-1117-native-map-pipe-record-leak native examples/perceus/map_pipe_record_leak_1117.kai env=KAI_THREADS=1 bound=leaked<1000
+
+test-perceus-1120-array-borrow-native native examples/perceus/array_borrow_read_1120.kai env=KAI_THREADS=1 bound=incref_total<150
+
+test-perceus-1151-vec-push-growth-native native examples/perceus/vec_push_growth_1151.kai,examples/perceus/vec_push_growth_stress_1151.kai
+
+test-perceus-1151-vec-push-growth-asan asan examples/perceus/vec_push_growth_1151.kai,examples/perceus/vec_push_growth_stress_1151.kai
+
+test-perceus-1153-modcall-linear-asan asan examples/perceus/modcall_linear_1153.kai,examples/perceus/vec_module_surface_1153.kai
+
+test-perceus-1150-vec-surface-asan asan examples/perceus/vec_slice_descent_1150.kai,examples/perceus/vec_slice_pin_1150.kai,examples/perceus/vec_mint_1150.kai,examples/perceus/vec_collect_1150.kai
+
+test-perceus-1126-read-loop-drop-native native examples/perceus/array_read_loop_drop_1126.kai,examples/perceus/array_read_loop_drop_int_1126.kai env=KAI_THREADS=1 bound=leaked<100
+
+test-perceus-1127-borrow-closure-native native examples/perceus/borrow_closure_1127.kai env=KAI_THREADS=1 bound=leaked<100 bound=incref_total<100
+
+test-perceus-1127-borrow-hof-native native examples/perceus/borrow_stdlib_hof_1127.kai
+
+test-perceus-1127-borrow-tco-native native examples/perceus/borrow_tco_descent_1127.kai
+
+test-trmc-qualified-nullary-native native examples/perceus/trmc_qualified_nullary/main.kai
+
+test-perceus-1130-borrow-pipe-native native examples/perceus/borrow_closure_pipe_1130.kai
+
+test-perceus-1130-hof-tail-drop-native native examples/perceus/borrow_hof_tail_drop_1130.kai
+
+# A borrowed slot passed as a nested argument must not be over-freed; it shows as
+# a sanitizer diagnostic or an output diff, depending on pool recycling.
+test-perceus-1295-borrow-slot-nested-arg-asan asan examples/perceus/borrow_slot_nested_arg_1295.kai
+
+# The forced exit drop must not double-free the param on the path that consumes
+# it.
+test-perceus-1303-single-use-branch-leak-asan asan examples/perceus/single_use_param_branch_leak_1303.kai
+
+# The goto-site releases must never over-free: dropping a consumed binder is a
+# use-after-free, worse than the leak.
+test-perceus-1302-tcrec-goto-drops-asan asan examples/perceus/tcrec_goto_owned_binder_1302.kai
+
+# The KIR lowering threads the same goto-site release ledger, so the native
+# goto-tail path stays leak-flat.
+test-perceus-1302-tcrec-goto-drops-native native examples/perceus/tcrec_goto_owned_binder_1302.kai env=KAI_THREADS=1 bound=leaked<100
+
+# A goto move under a colliding binder name must not free a referenced cell.
+test-perceus-1635-goto-move-collision-asan asan examples/perceus/goto_move_name_collision_1635.kai nocellpool
+
+test-perceus-1635-goto-move-collision-native native examples/perceus/goto_move_name_collision_1635.kai env=KAI_THREADS=1
+
+# A conditional exit drop on a self-recursive bare pass must not release twice.
+test-perceus-1758-cond-exit-drop-asan asan examples/perceus/owned_param_bare_pass_selfrec_1758.kai nocellpool
+
+test-perceus-1758-cond-exit-drop-native native examples/perceus/owned_param_bare_pass_selfrec_1758.kai env=KAI_THREADS=1
+
+# An unsound block-let move would release twice.
+test-perceus-1902-block-let-move-asan asan examples/perceus/block_let_move_last_1902.kai nocellpool
+
+test-perceus-1902-block-let-move-native native examples/perceus/block_let_move_last_1902.kai env=KAI_THREADS=1 bound=leaked<100
+
+# A use under `!` must count, or the binder is released while still live.
+test-perceus-2032-bang-operand-use-asan asan examples/perceus/bang_operand_use_scan_2032.kai nocellpool
+
+test-perceus-2032-bang-operand-use-native native examples/perceus/bang_operand_use_scan_2032.kai env=KAI_THREADS=1 llvm
+
+test-perceus-owned-scope-unused-param-asan asan examples/perceus/owned_scope_unused_param.kai nocellpool
+
+test-perceus-owned-scope-unused-param-native native examples/perceus/owned_scope_unused_param.kai env=KAI_THREADS=1 llvm
+
+test-perceus-block-let-unused-alias-asan asan examples/perceus/block_let_unused_alias.kai,examples/perceus/block_let_unused_alias_shapes.kai,examples/perceus/block_let_unused_value.kai,examples/perceus/borrowed_let_alias.kai nocellpool
+
+test-perceus-block-let-unused-alias-native native examples/perceus/block_let_unused_alias.kai,examples/perceus/block_let_unused_alias_shapes.kai,examples/perceus/block_let_unused_value.kai,examples/perceus/borrowed_let_alias.kai env=KAI_THREADS=1 llvm
+
+test-perceus-closure-capture-tail-asan asan examples/perceus/closure_capture_list_binder_tail.kai,examples/perceus/closure_return_ctor_binder_tail.kai nocellpool
+
+test-perceus-switch-scrutinee-selftail-asan asan examples/perceus/switch_scrutinee_selftail.kai nocellpool tolerate
+
+test-perceus-switch-scrutinee-selftail-native native examples/perceus/switch_scrutinee_selftail.kai env=KAI_THREADS=1 llvm
+
+test-perceus-arm-branch-read-asan asan examples/perceus/arm_branch_single_read_2138.kai,examples/perceus/path_move_read_2144.kai,examples/perceus/short_circuit_read_2146.kai,examples/perceus/short_circuit_field_cell.kai,examples/perceus/guard_only_binder_body_drop.kai nocellpool tolerate
+
+test-perceus-arm-branch-read-native native examples/perceus/arm_branch_single_read_2138.kai,examples/perceus/path_move_read_2144.kai,examples/perceus/short_circuit_read_2146.kai,examples/perceus/short_circuit_field_cell.kai,examples/perceus/guard_only_binder_body_drop.kai env=KAI_THREADS=1 bound=leaked<100 llvm
+
+test-perceus-borrow-own-asan asan examples/perceus/borrow_own_return.kai,examples/perceus/borrow_own_callee_arg.kai,examples/perceus/borrow_own_list_elem.kai,examples/perceus/borrow_own_ctor_arg.kai nocellpool tolerate
+
+test-perceus-borrow-own-native native examples/perceus/borrow_own_return.kai,examples/perceus/borrow_own_callee_arg.kai,examples/perceus/borrow_own_list_elem.kai,examples/perceus/borrow_own_ctor_arg.kai env=KAI_THREADS=1 bound=leaked<100 llvm
+
+test-perceus-trmc-step-ledger-asan asan examples/perceus/trmc_step_ledger_2145.kai,examples/perceus/trmc_int_slot_box.kai,examples/perceus/reuse_int_slot_box.kai,examples/perceus/trmc_boxed_int_binder.kai nocellpool tolerate
+
+test-perceus-trmc-step-ledger-native native examples/perceus/trmc_step_ledger_2145.kai,examples/perceus/trmc_int_slot_box.kai,examples/perceus/reuse_int_slot_box.kai,examples/perceus/trmc_boxed_int_binder.kai env=KAI_THREADS=1 bound=leaked<100 llvm
+
+test-perceus-read-identity-asan asan examples/perceus/arm_let_read_once_2142.kai,examples/perceus/lambda_arm_binder_2141.kai,examples/perceus/arm_move_by_name.kai,examples/perceus/arm_move_borrow_after_consume.kai,examples/perceus/forced_arm_binder_goto_paid.kai nocellpool tolerate
+
+test-perceus-read-identity-native native examples/perceus/arm_let_read_once_2142.kai,examples/perceus/lambda_arm_binder_2141.kai,examples/perceus/arm_move_by_name.kai,examples/perceus/arm_move_borrow_after_consume.kai,examples/perceus/forced_arm_binder_goto_paid.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 llvm
+
+test-perceus-spread-consumes-asan asan examples/perceus/spread_consumes_operand.kai nocellpool tolerate
+
+test-perceus-spread-consumes-native native examples/perceus/spread_consumes_operand.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 llvm
+
+test-perceus-reuse-untaken-slot-asan asan examples/perceus/reuse_untaken_slot.kai nocellpool tolerate
+
+test-perceus-reuse-untaken-slot-native native examples/perceus/reuse_untaken_slot.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 llvm
+
+test-perceus-reuse-nested-rebuild-asan asan examples/perceus/reuse_nested_rebuild.kai,examples/perceus/reuse_nested_rebuild_deep.kai,examples/perceus/reuse_flat_rebuild_cells.kai nocellpool tolerate
+
+test-perceus-reuse-nested-rebuild-native native examples/perceus/reuse_nested_rebuild.kai,examples/perceus/reuse_nested_rebuild_deep.kai,examples/perceus/reuse_flat_rebuild_cells.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 llvm
+
+test-perceus-branch-param-selftail-asan asan examples/perceus/branch_param_selftail.kai nocellpool tolerate
+
+test-perceus-branch-param-selftail-native native examples/perceus/branch_param_selftail.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 llvm
+
+test-perceus-trmc-raw-operand-drop-asan asan examples/perceus/trmc_raw_operand_exit_drop.kai nocellpool tolerate
+
+test-perceus-trmc-raw-operand-drop-native native examples/perceus/trmc_raw_operand_exit_drop.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 llvm
+
+test-perceus-pipe-borrowed-slot-alignment-asan asan examples/perceus/pipe_borrowed_slot_alignment.kai nocellpool tolerate
+
+test-perceus-pipe-borrowed-slot-alignment-native native examples/perceus/pipe_borrowed_slot_alignment.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 llvm
+
+test-perceus-borrow-homonym-asan asan examples/perceus/borrow_homonym_forward.kai,examples/perceus/borrow_homonym_forward_shapes.kai,examples/perceus/borrow_homonym_core_body.kai nocellpool
+
+test-perceus-borrow-homonym-native native examples/perceus/borrow_homonym_forward.kai,examples/perceus/borrow_homonym_forward_shapes.kai,examples/perceus/borrow_homonym_core_body.kai env=KAI_THREADS=1 llvm
+
+test-perceus-1961-trmc-real-elision-native native examples/perceus/trmc_real_slot_donor_elision.kai env=KAI_THREADS=1 bound=leaked<50000 llvm
+
+test-perceus-1768-move-gate-positions-asan asan examples/perceus/move_gate_assert_read_1768.kai,examples/perceus/move_gate_guard_lastuse_1768.kai,examples/perceus/move_gate_field_lastuse_1768.kai,examples/perceus/move_gate_handle_clause_1768.kai,examples/perceus/move_gate_interp_read_1768.kai nocellpool
+
+test-perceus-1768-move-gate-positions-native native examples/perceus/move_gate_assert_read_1768.kai,examples/perceus/move_gate_guard_lastuse_1768.kai,examples/perceus/move_gate_field_lastuse_1768.kai,examples/perceus/move_gate_handle_clause_1768.kai,examples/perceus/move_gate_interp_read_1768.kai env=KAI_THREADS=1
+
+test-perceus-1770-arm-birth-leak-asan asan examples/perceus/arm_birth_cond_read_1770.kai,examples/perceus/arm_birth_guard_read_1770.kai,examples/perceus/guard_fail_binder_release_1774.kai,examples/perceus/guard_fail_unread_binder_1774.kai,examples/perceus/guard_inner_match_dup_1774.kai,examples/perceus/zero_use_rest_binder_1777.kai,examples/perceus/zero_use_named_binder_1777.kai,examples/perceus/shortcircuit_move_cond_1778.kai,examples/perceus/shortcircuit_guard_move_1780.kai,examples/perceus/shortcircuit_arg_move_1780.kai,examples/perceus/guard_consume_zero_use_1780.kai,examples/perceus/reuse_zero_use_elide_1781.kai,examples/perceus/reuse_wild_slot_children_1781.kai,examples/perceus/let_shortcircuit_tail_1785.kai,examples/perceus/let_shortcircuit_stmt_1785.kai nocellpool
+
+test-perceus-1770-arm-birth-leak-native native examples/perceus/arm_birth_cond_read_1770.kai,examples/perceus/arm_birth_guard_read_1770.kai,examples/perceus/guard_fail_binder_release_1774.kai,examples/perceus/guard_fail_unread_binder_1774.kai,examples/perceus/guard_inner_match_dup_1774.kai,examples/perceus/zero_use_rest_binder_1777.kai,examples/perceus/zero_use_named_binder_1777.kai,examples/perceus/shortcircuit_move_cond_1778.kai,examples/perceus/shortcircuit_guard_move_1780.kai,examples/perceus/shortcircuit_arg_move_1780.kai,examples/perceus/guard_consume_zero_use_1780.kai,examples/perceus/let_shortcircuit_tail_1785.kai,examples/perceus/let_shortcircuit_stmt_1785.kai env=KAI_THREADS=1 bound=leaked<2000
+
+test-perceus-1783-interp-intern-leak-native native examples/perceus/interp_intern_leak_1783.kai env=KAI_THREADS=1 bound=leaked<100
+
+test-perceus-1784-variant-rebuild-asan asan examples/perceus/variant_rebuild_diagonal_1784.kai,examples/perceus/variant_rebuild_wildcard_1784.kai nocellpool
+
+test-perceus-1784-variant-rebuild-native native examples/perceus/variant_rebuild_diagonal_1784.kai,examples/perceus/variant_rebuild_wildcard_1784.kai env=KAI_THREADS=1 bound=leaked<100 bound=free-near-alloc
+
+test-perceus-1786-record-rebuild-asan asan examples/perceus/record_rebuild_samefield_1786.kai,examples/perceus/nested_flat_rebuild_1787.kai,examples/perceus/reuse_dup_collision_1787.kai nocellpool
+
+test-perceus-1791-arm-use-scope-asan asan examples/perceus/arm_use_scope_collision_1791.kai nocellpool
+
+test-perceus-1791-arm-use-scope-native native examples/perceus/arm_use_scope_collision_1791.kai env=KAI_THREADS=1 bound=leaked<100
+
+test-perceus-1801-capability-param-asan asan examples/effects/capability_param_dispatch.kai,examples/effects/capability_param_multi_instance.kai,examples/effects/capability_param_stateful.kai,examples/effects/capability_param_boxed_args.kai,examples/effects/capability_param_core_type_homonym.kai nocellpool
+
+test-perceus-1801-capability-param-native native examples/effects/capability_param_dispatch.kai,examples/effects/capability_param_multi_instance.kai,examples/effects/capability_param_stateful.kai,examples/effects/capability_param_boxed_args.kai,examples/effects/capability_param_core_type_homonym.kai env=KAI_THREADS=1
+
+test-perceus-1803-op-arg-free-native native examples/perceus/op_arg_clause_match_1803.kai env=KAI_THREADS=1
+
+# An owned param in the binop base of a tail call must not be released twice.
+test-perceus-1765-binop-base-tail-asan asan examples/perceus/owned_param_binop_base_tail_1765.kai nocellpool
+
+# The native lowering must stay conservative for the same shape.
+test-perceus-1765-binop-base-tail-native native examples/perceus/owned_param_binop_base_tail_1765.kai env=KAI_THREADS=1
+
+# The goto path must not over-release the Char binder or the scrutinee cell.
+test-perceus-1324-char-binder-goto-asan asan examples/perceus/tcrec_char_binder_goto_1324.kai strict
+
+# A guarded arm's goto-site release of a Char-binding match stays leak-flat: Char
+# matches ride the goto ledger like any other.
+test-perceus-1324-char-binder-goto-native native examples/perceus/tcrec_char_binder_goto_1324.kai bound=leaked<100
+
+# No use may touch a freed Char cell, and the fresh box-per-use borders must not
+# over-release.
+test-perceus-1395-char-param-raw-asan asan examples/perceus/char_param_raw_1395.kai strict
+
+# The raw-promoted Char param prints what the C backend prints, and every box
+# minted at a boxed border is consumed.
+test-perceus-1395-char-param-raw-native native examples/perceus/char_param_raw_1395.kai bound=leaked<100
+
+# No use may touch a freed Byte cell, and the fresh box-per-use borders must not
+# over-release.
+test-perceus-1410-byte-raw-ops-asan asan examples/perceus/byte_raw_ops_1410.kai strict
+
+# The raw Byte ops wrap as on the C backend, and every box minted at a boxed
+# border is consumed.
+test-perceus-1410-byte-raw-ops-native native examples/perceus/byte_raw_ops_1410.kai bound=leaked<100
+
+# No use may touch a freed fixed-width cell, and the fresh box-per-use borders
+# must not over-release.
+test-perceus-1457-fixed-raw-ops-asan asan examples/perceus/fixed_raw_ops_1457.kai strict
+
+# The raw fixed-width ops wrap as on the C backend, and every box minted at a
+# boxed border is consumed.
+test-perceus-1457-fixed-raw-ops-native native examples/perceus/fixed_raw_ops_1457.kai bound=leaked<100
+
+# No use may touch a freed Int128 cell, and the fresh box-per-use borders
+# (including the boxed `/` and `%`) must not over-release.
+test-perceus-1464-fixed-raw-ops-asan asan examples/perceus/fixed_raw_ops_1464.kai strict
+
+# The i128 register ops print byte-identically to the C backend, and every box
+# minted at a boxed border (and the boxed div/mod) is consumed.
+test-perceus-1464-fixed-raw-ops-native native examples/perceus/fixed_raw_ops_1464.kai bound=leaked<100
+
+# The overflowing shift/neg/pow family must be silent under UBSan.
+test-perceus-1637-int-wrap-ops-asan asan examples/perceus/int_wrap_ops_1637.kai strict
+
+# Native half: the wrapped values must match the C oracle exactly.
+test-perceus-1637-int-wrap-ops-native native examples/perceus/int_wrap_ops_1637.kai bound=leaked<100
+
+# ASAN companion: the Byte boxes minted at every border must be real
+# KAI_BYTE cells — no immediate deref, no over-release at the consumers.
+test-issue-1394-byte-box-asan asan examples/perceus/byte_field_box_1394.kai strict
+
+# Every Byte border prints what the C backend prints, and the RC ledger stays
+# flat.
+test-issue-1394-byte-box-native native examples/perceus/byte_field_box_1394.kai bound=leaked<100
+
+# The owner-side drop after a borrowed call must never over-free: dropping a
+# borrow-through param is a use-after-free. Both payload twins.
+test-perceus-1315-borrowed-match-release-asan asan examples/perceus/borrowed_match_str_payload_1315.kai,examples/perceus/borrowed_match_list_payload_1315.kai
+
+# The post-call drop fires only on the un-consumed closure temp: dropping a slot
+# the callee consumes is a double free.
+test-perceus-1355-closure-temp-release-asan asan examples/perceus/closure_temp_borrowed_hof_1355.kai
+
+# The post-call `KDrop` releases the closure temp on the KIR lowering too.
+test-perceus-1355-closure-temp-release-native native examples/perceus/closure_temp_borrowed_hof_1355.kai bound=leaked<100
+
+# The end-of-scope drop never over-releases: a consumed dup plus the exit drop is
+# exactly two refs, and an escaping value keeps the ref its tail read pays for.
+test-perceus-1328-selftail-borrowed-local-asan asan examples/perceus/selftail_borrowed_local_1328.kai,examples/perceus/tail_read_borrowed_local_1328.kai,examples/perceus/selftail_consuming_multiuse_1328.kai,examples/perceus/selftail_arm_binder_move_1328.kai,examples/perceus/rethread_param_consuming_read_1328.kai
+
+# The per-path drop is a plain `__perceus_drop` in the AST, so the KIR lowering
+# releases the same refs.
+test-perceus-1328-selftail-borrowed-local-native native examples/perceus/selftail_borrowed_local_1328.kai,examples/perceus/tail_read_borrowed_local_1328.kai,examples/perceus/selftail_consuming_multiuse_1328.kai,examples/perceus/selftail_arm_binder_move_1328.kai,examples/perceus/rethread_param_consuming_read_1328.kai bound=leaked<100
+
+# Cons cells consumed by a self-tail arm (accumulator, consuming, TRMC
+# cons-modulo) are all reclaimed on native: every allocation is freed.
+test-perceus-860-native-cons-leak native examples/perceus/native_cons_selftail_leak_860.kai env=KAI_THREADS=1 bound=free-eq-alloc
+
+# Heap records leaving scope are freed on native (dead-let block-exit drop and
+# `EField` base drop), across bare, field-read and list-of-records shapes. The
+# leak is a small constant, not O(loops): a lost record drop leaves `free_total`
+# near zero.
+test-perceus-1048-native-record-leak native examples/perceus/native_record_scope_leak_1048.kai env=KAI_THREADS=1 bound=free-near-alloc
+
+# An owned boxed value discarded in statement position (a ctor result, or the
+# array ref `array_set` returns) is decref'd on native. A discarded `array_set`
+# ref left alive pins the array, so its element slots are never walked.
+test-perceus-1112-native-discard-decref native examples/perceus/native_discard_decref_1112.kai env=KAI_THREADS=1 bound=free-near-alloc
+
+# Rb-tree variant-reuse churn (rotation reuse, TRMC modulo-cons, arm-top token,
+# recolor) leaks only a constant on native: losing one node per recursion level
+# blows past the bound within a few passes.
+test-perceus-872-native-variant-reuse-leak native examples/perceus/native_variant_reuse_leak_872.kai env=KAI_THREADS=1 bound=leaked<100
+
+# The native TRMC variant step rebuilds into the arm-top reuse token (the unique
+# scrutinee's shell). A variant spine rebuilt repeatedly then allocates O(N)
+# cells instead of O(N) per pass.
+test-perceus-1053-native-trmc-spine-reuse native examples/perceus/trmc_variant_spine_reuse_1053.kai env=KAI_THREADS=1 bound=alloc_total<100000
+
+test-perceus-1136-sized-variant-native native examples/perceus/variant_static_match_1136.kai,examples/perceus/variant_raw_rebuild_1136.kai,examples/perceus/variant_poly_frontier_1136.kai
+
+test-perceus-1180-range-lazy-asan asan examples/perceus/range_lazy_1180.kai
+
+test-perceus-1180-range-sum-native native examples/perceus/range_lazy_sum_1180.kai env=KAI_THREADS=1 bound=alloc_total<100
+
+test-perceus-1160-de-opaque-native native examples/perceus/variant_tag_inline_1160.kai,examples/perceus/variant_projkind_read_1160.kai,examples/perceus/tagged_compare_1160.kai,examples/perceus/binder_raw_call_arg_1160.kai
+
+# The balance rotation reuses an INNER cell while OUTER arms drop their own
+# scrutinee at exit. Suppressing the outer arm's structural dup for that
+# inner reuse leaves a child unprotected: double free, then a cycle. It shows
+# as a hang (cyclic `size`), not a clean abort, hence the timeout.
+test-perceus-882-native-rotation-reuse-crash native examples/perceus/gap3_balance_minimal.kai env=KAI_THREADS=1 env=KAI_MAX_HEAP=4g timeout=30 bound=leaked<100
+
+# Reusing a recursive-ADT node while the original is still live mutates it.
+# Backend parity would miss a fault both backends share, so this anchors the
+# correct output (orig=3) on native. Covers the binary tree and the linear list.
+test-perceus-995-native-shared-reuse-corruption native examples/perceus/native_shared_reuse_corruption_995.kai
+
+# A dead donor (no live alias) must still be recycled in place: `reuse_in_place`
+# stays above zero.
+test-perceus-995-native-dead-donor-reuse native examples/perceus/native_dead_donor_reuse_995.kai env=KAI_THREADS=1 bound=reuse_in_place>0
+
+test-issue-1565-handler-alias-shadow-native native examples/effects/issue_1565_handler_alias_shadow.kai llvm
+
+# A borrowed binder handed to an op must be duped, or the handler side releases a
+# reference the caller still owns. Under ASAN because the use-after-free shows on
+# the next read, which a plain build reads as whatever the allocator left.
+test-issue-1331-borrowed-op-arg-asan asan examples/effects/issue_1331_borrowed_op_arg.kai
+
+# The op-argument releases must not free anything twice.
+test-issue-1331-op-arg-release-asan asan examples/effects/issue_1331_op_arg_release.kai
+
+# The cond / scrutinee / message drops and the `kai_core_mailbox_*` helpers: ASan
+# catches a double free, UBSan a signed overflow in the mailbox transfer paths.
+test-perceus-issue82-asan asan examples/perceus/issue_82_leak_audit.kai
+
+# A binding read by two matches on the same variant stays live across both: an
+# early drop is a double free, a missing dup reads freed memory in the second.
+test-perceus-issue703-asan asan examples/perceus/double_match_same_variant.kai
+
+# Raw-tail promotion must not move any Perceus drop: a skipped drop leaks the
+# binding, a drop run against the raw scalar reads invalid memory.
+test-issue-779-asan asan examples/perceus/issue_779_block_raw_tail.kai
+
+# Extracting an enum slot must re-intern it (`kai_enum_slot_box`): a raw i64
+# handed out as a `KaiValue*` is read as a pointer.
+test-perceus-enum-slot-asan asan examples/perceus/enum_slot_repr.kai
+
+# The arm-binding exit drop sits between the arm body and its tail: it must not
+# free a name still live in the tail, and a missed `kai_incref` lets a freed cell
+# escape.
+test-perceus-issue350-asan asan examples/perceus/gap3_tail_rebuild_variant.kai,examples/perceus/gap3_tail_rebuild_record.kai,examples/perceus/gap3_balance_minimal.kai
+
+test-perceus-trmc-spread-asan asan examples/perceus/trmc_spread_shared_arg.kai nocellpool
+
+# ASAN+UBSan sibling: the widened cache pins entries with rc=INT32_MAX
+# so incref/decref short-circuit; ASan catches a regression that frees
+# a pinned slot (e.g. a decref path that stops honoring the rc guard),
+# UBSan catches an out-of-bounds slot index from a bad range check.
+test-perceus-int-cache-asan asan examples/perceus/int_cache_reuse_bump.kai
+
+test-int-field-inline-asan asan examples/perceus/int_field_inline.kai,examples/perceus/int_field_closure_capture.kai
+
+# `kai_apply` consumes the closure: a multi-use closure binding needs its
+# eager-dup wrapper, or it is freed twice.
+test-perceus-issue298-asan asan examples/perceus/closure_lifecycle_298.kai
+
+# Reuse adds an alloc-vs-reuse branch at every constructor after a deconsume: a
+# missed `kai_incref` in the unique branch is a use-after-free at the next match
+# exit.
+test-perceus-issue118-asan asan examples/perceus/reuse_cons_basic.kai,examples/perceus/reuse_alias_aborts.kai,examples/perceus/reuse_pass_ordering.kai,examples/perceus/reuse_record_basic.kai,examples/perceus/reuse_variant_basic.kai,examples/perceus/reuse_variant_no_misfire.kai,examples/perceus/reuse_nested_subpattern.kai,examples/perceus/reuse_diagonal_guard.kai,examples/perceus/tco_double_incref_repro.kai,examples/perceus/nullary_variant_singleton.kai
+
+# PBind catch-all over raw locals: a raw local treated as boxed leaks the
+# `kai_int` wrapping it, and a boxed local treated as raw segfaults when the
+# runtime follows an int64 as a pointer.
+test-match-pbind-catchall-asan asan examples/perceus/match_pbind_catchall_raw.kai
+
+test-http-client-asan asan examples/stdlib/http_client_basic.kai
+
+# A fiber cancelled while it waits on a socket or a file op gives back what the
+# wait held, and a trap message is the fiber's own. One thread: the fiber is
+# then always parked when the cancel reaches it.
+test-cancelled-waits-asan asan examples/runtime_edges/cancel_net_op.kai,examples/runtime_edges/cancel_file_op.kai,examples/runtime_edges/trap_message_owned.kai threads=1
+
+test-env-mutate-asan asan examples/stdlib/os_env_mutate.kai
+
+# The native lowering takes a lambda's captures from the same collector
+# as the C emitter, so a missed shadow reads the global on both backends.
+test-shadowing-arm-lambda-native native examples/shadowing/match_arm_binder_captured_by_lambda.kai merge llvm
+
+test-issue-1682-user-symbol-namespace-native native examples/effects/issue_1682_user_symbol_namespace.kai llvm
+
+test-modules-ctor-homonym-native native examples/modules/ctor_homonym_reuse_trmc/main.kai llvm
+
+test-modules-list-alias-native native examples/modules/list_alias_homonym_modules/main.kai llvm
+
+test-perceus-1156-raw-widen-native native examples/perceus/variant_raw_widen_1156.kai
+
+test-perceus-1157-full-mask-native native examples/perceus/variant_full_mask_1157.kai
+
+# Native half of the same gate — the backend the hang was reported on.
+test-issue-1263-abandon-across-resumed-frame-native native examples/effects/issue_1263_abandon_across_resumed_frame.kai timeout=30
+
+test-issue-1970-nursery-reraise-handler-native native examples/effects/issue_1970_nursery_reraise_handler_root.kai,examples/effects/issue_1970_cancel_raise_direct_handler.kai,examples/effects/issue_1970_nursery_reraise_handler_nested.kai,examples/effects/issue_1970_worker_handler_on_cancel.kai llvm
+
+# DecimalBig + Rational — NATIVE backend parity. Same fixtures and
+# goldens, built with the in-process libLLVM backend. Native-gated;
+# invoked from the tier1-native workflow.
+test-numeric-decimal-rational-native native examples/numeric/decimal_big_demo.kai,examples/numeric/rational_demo.kai,examples/numeric/big_numeric_operators.kai,examples/numeric/complex_div_operator.kai,examples/numeric/decimal_operators.kai,examples/numeric/import_alias_clash.kai
+
+# Pure-kaikai BigInt — NATIVE backend parity. Same fixtures and goldens,
+# built with the in-process libLLVM backend. Native-gated: a C-only
+# kaic2 cannot run --backend=native, so this is invoked from the
+# tier1-native workflow, not the C-backend tier1 suite.
+test-numeric-bigint-native native examples/numeric/bigint_arith.kai,examples/numeric/bigint_factorial.kai,examples/numeric/bigint_border.kai,examples/numeric/bigint_literal.kai,examples/numeric/bigint_errors.kai,examples/numeric/hex_literal.kai
+
+# A take or release of a released userdata handle traps, also once its slot is reused.
+test-ffi-userdata-traps-native native examples/ffi_userdata/take_after_release.kai,examples/ffi_userdata/release_after_release.kai exit=nonzero stderr-has=released~or~invalid
+
+# Same fixtures, NATIVE backend parity. Native-gated; invoked from the
+# tier1-native workflow.
+test-numeric-div-by-zero-traps-native native examples/numeric/bigint_div_by_zero_traps.kai,examples/numeric/rational_div_by_zero_traps.kai,examples/numeric/decimal_big_div_by_zero_traps.kai,examples/numeric/decimal_div_by_zero_traps.kai exit=nonzero stderr-has=trap:~divide~by~zero
+
+# Same fixtures, NATIVE backend parity.
+test-issue-1637-div-overflow-trap-native native examples/numeric/int_div_min_overflow_traps.kai,examples/numeric/int_mod_min_overflow_traps.kai exit=nonzero stderr-has=trap:~divide~overflow
+
+test-issue-1588-main-exit-status-native native examples/runtime/issue_1588_main_exit_status.kai exit=3 llvm
+test-issue-1588-main-exit-status-native native examples/runtime/issue_1588_main_unit_exit_zero.kai llvm
+test-issue-1588-main-exit-status-native native examples/runtime/issue_1588_process_exit_status.kai exit=3 llvm
+
+test-issue-1556-main-thread-affinity-native native examples/ffi/main_thread_affinity.kai threads=1,2,4,8 llvm
+
+test-ffi-cflags-shim-native native examples/ffi/cflags_shim_link.kai llvm
+
+# The KIR lowering elides the `_`-prefixed rest binder like the C backend (no
+# bind, no structural dup), so the borrowed deconstruction stays leak-flat.
+test-perceus-1315-borrowed-match-release-native native examples/perceus/borrowed_match_str_payload_1315.kai,examples/perceus/borrowed_match_list_payload_1315.kai bound=leaked<100
+test-perceus-1315-borrowed-match-release-native native examples/perceus/reuse_unused_rest_binder_1329.kai
+
+test-perceus-1786-record-rebuild-native native examples/perceus/record_rebuild_samefield_1786.kai env=KAI_THREADS=1 bound=leaked<100 bound=reuse_in_place>1499
+test-perceus-1786-record-rebuild-native native examples/perceus/nested_flat_rebuild_1787.kai,examples/perceus/reuse_dup_collision_1787.kai env=KAI_THREADS=1 bound=leaked<100
+
+test-perceus-1961-call-raw-border-native native examples/perceus/call_raw_result_border_1961.kai env=KAI_THREADS=1 bound=leaked<1 llvm
+
+test-perceus-1135-vec-value-native native examples/perceus/vec_unique_inplace_1135.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-has=vec_inplace=150~vec_cow=0
+test-perceus-1135-vec-value-native native examples/perceus/vec_shared_cow_1135.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-has=vec_cow=1
+test-perceus-1135-vec-value-native native examples/perceus/vec_unboxed_storage_1135.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1
+test-perceus-1135-vec-value-native native examples/effects/vec_pure_row_1135.kai
+
+test-perceus-1153-modcall-linear-native native examples/perceus/modcall_linear_1153.kai,examples/perceus/vec_module_surface_1153.kai env=KAI_TRACE_RC=1 stderr-has=vec_inplace=2000~vec_cow=0
+
+test-perceus-1150-vec-surface-native native examples/perceus/vec_slice_descent_1150.kai env=KAI_THREADS=1 bound=alloc_total<50
+test-perceus-1150-vec-surface-native native examples/perceus/vec_slice_pin_1150.kai,examples/perceus/vec_mint_1150.kai,examples/perceus/vec_collect_1150.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1
+
+test-perceus-vec-lend-write-native native examples/perceus/vec_lend_then_write.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=600~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_lend_then_write_local.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=4~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_read_after_write.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=0~vec_cow=4([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_var_loop_write.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=470~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_in_ctor_write.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=400~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_own_pattern_nested.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=60000~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_own_dead_closure.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=40000~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_own_handler_state.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=20000~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_own_var_module_set.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=20000~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_own_tuple_let.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=20000~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_own_record_pattern.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=20000~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_own_record_spread.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=20000~vec_cow=0([^0-9]|$)
+test-perceus-vec-lend-write-native native examples/perceus/vec_own_record_fresh.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stderr-match=vec_inplace=20000~vec_cow=0([^0-9]|$)
+
+test-trmc-dead-drop-deep-native native examples/perceus/trmc_dead_drop_deep_cons.kai,examples/perceus/trmc_dead_drop_deep_ctor.kai,examples/perceus/trmc_skip_branch_deep.kai env=KAI_THREADS=1 stack llvm
+
+test-trmc-slot-forms-native native examples/perceus/trmc_slot_forms/records.kai,examples/perceus/trmc_slot_forms/lists.kai,examples/perceus/trmc_slot_forms/modcall.kai,examples/perceus/trmc_slot_forms/lambdas.kai,examples/perceus/trmc_slot_forms/handlers.kai,examples/perceus/trmc_slot_forms/neg_lambda.kai,examples/perceus/trmc_slot_forms/neg_handler.kai env=KAI_TRACE_RC=1 env=KAI_THREADS=1 stack stderr-has=leaked=0~ llvm
+
+test-trmc-slot-forms-asan asan examples/perceus/trmc_slot_forms/records.kai,examples/perceus/trmc_slot_forms/lists.kai,examples/perceus/trmc_slot_forms/modcall.kai,examples/perceus/trmc_slot_forms/lambdas.kai,examples/perceus/trmc_slot_forms/handlers.kai,examples/perceus/trmc_slot_forms/neg_lambda.kai,examples/perceus/trmc_slot_forms/neg_handler.kai nocellpool tolerate
+
+test-perceus-closure-capture-selftail-native native examples/perceus/closure_capture_selftail.kai,examples/perceus/closure_capture_selftail_shapes.kai,examples/tco/closure_capture_selftail_deep.kai env=KAI_THREADS=1 llvm
+
+test-perceus-closure-capture-selftail-asan asan examples/perceus/closure_capture_selftail.kai,examples/perceus/closure_capture_selftail_shapes.kai,examples/tco/closure_capture_selftail_deep.kai nocellpool
+
+# ASAN sibling, pool OFF: an early op-arg free touches the real allocator.
+test-perceus-1803-op-arg-free-asan asan examples/perceus/op_arg_clause_match_1803.kai nocellpool env=KAI_THREADS=1
+
+# ASAN+UBSan variant of test-trace. Wired into the top-level
+# `tier1-asan` target so the R10 / R11 regression fixtures
+# (parameterised handler `state` aliasing) run under sanitizers; the
+# rest of the trace suite comes along for free at no extra
+# maintenance cost. CFLAGS swap O0 → O1 so ASAN's frame-pointer
+# unwind has something to walk; -fsanitize=address,undefined is the
+# same flag set tier1-asan uses for demos/.
+test-trace-asan asan examples/effects/trace_basic.kai,examples/effects/trace_prefix.kai,examples/effects/r9_clause_capture.kai,examples/effects/clause_capture_subset_order.kai,examples/effects/r10_repro.kai,examples/effects/r11_repro.kai,examples/effects/m8x_9_nested_mailbox_under_trap_exit.kai,examples/effects/issue_115_default_handler_typed_dispatch.kai env=KAI_THREADS=1
+
+# ASAN+UBSan sibling: the inner-cell reuse moves grand-children (borrow)
+# into a donated cell; ASan catches a double-use (token reused AND freed),
+# UBSan catches a missed dup that lets a freed grand-child escape.
+# KAI_NO_CELL_POOL is load-bearing: with the pool on, a freed cell gets
+# recycled into a live-looking one and ASan reports nothing — the
+# shared-donor inner-cell over-release lived through this exact gate.
+test-perceus-nested-reuse-asan asan examples/perceus/nested_pattern_reuse_balance.kai,examples/perceus/native_variant_reuse_leak_872.kai,examples/perceus/native_variant_reuse_double_use_872.kai,examples/perceus/reuse_nested_subpattern.kai,examples/perceus/reuse_nested_shared_donor.kai,examples/perceus/nested_reuse_shared_consumed_leaf.kai nocellpool
+
+test-perceus-1180-range-lazy-native native examples/perceus/range_lazy_1180.kai
+test-perceus-1180-range-lazy-native native examples/perceus/range_step_zero_1180.kai,examples/perceus/range_step_zero_fused.kai exit=nonzero nogold stderr-has=zero~step~in~range
+
+test-ffi-segv-chain-native native examples/ffi/segv_chain.kai threads=1,4 llvm
+
+test-ffi-native-stack-native native examples/ffi_native_stack/native_stack.kai threads=1,8 llvm
+test-ffi-native-stack-native native examples/ffi_native_stack/plain_aborts.kai threads=1,8 exit=nonzero nogold stderr-has=stack~pointer~outside~the~thread~stack llvm
+test-ffi-native-stack-native native examples/ffi_native_stack/wide.kai,examples/ffi_native_stack/callback_computes.kai threads=1,8 llvm
+test-ffi-native-stack-native native examples/ffi_native_stack/callback_suspends.kai,examples/ffi_native_stack/callback_escapes.kai threads=1,8 exit=nonzero nogold stderr-has=cannot~suspend~or~escape llvm
+test-ffi-native-stack-native native examples/ffi_native_stack/callback_traps.kai threads=1,8 exit=nonzero nogold stderr-has=trap:~index~7~out~of~range stderr-has=cannot~suspend~or~escape llvm
+
+# A borrowed traversal moves no reference count: its children's dup and drop cancel.
+test-perceus-borrowed-descent-pairs-native native examples/perceus/borrowed_descent_pairs.kai env=KAI_THREADS=1 bound=incref_total<100
+test-raw-slots-rc native examples/raw_slots/record_raw_slots.kai,examples/raw_slots/record_raw_vec.kai,examples/raw_slots/record_field_sum.kai,examples/raw_slots/record_raw_patterns.kai env=KAI_THREADS=1 bound=free-eq-alloc
+test-raw-slots-rc-asan asan examples/raw_slots/record_raw_slots.kai,examples/raw_slots/record_raw_vec.kai,examples/raw_slots/record_field_sum.kai,examples/raw_slots/record_raw_patterns.kai nocellpool
+test-string-inline-asan asan examples/actors/string_inline_cross_fiber.kai,examples/perceus/string_inline_bytes_split_lines.kai threads=1,4
+test-string-inline-native native examples/actors/string_inline_cross_fiber.kai,examples/perceus/string_inline_bytes_split_lines.kai threads=1,4 llvm
+
+# An imported module's private function, passed by name: its thunk releases
+# the argument the function ignores.
+test-perceus-fn-value-module-native native examples/perceus/fn_value_module/main.kai env=KAI_THREADS=1 bound=free-eq-alloc
+test-perceus-fn-value-module-asan asan examples/perceus/fn_value_module/main.kai nocellpool env=KAI_THREADS=1 bound=free-eq-alloc
+
+# A reuse arm that matches something else inside a rebuild argument.
+test-perceus-nested-match-reuse-donor-native native examples/perceus/nested_match_reuse_donor.kai env=KAI_THREADS=1 bound=free-eq-alloc
+test-perceus-nested-match-reuse-donor-asan asan examples/perceus/nested_match_reuse_donor.kai nocellpool env=KAI_THREADS=1 bound=free-eq-alloc

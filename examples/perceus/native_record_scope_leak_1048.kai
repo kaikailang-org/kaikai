@@ -1,0 +1,54 @@
+# The native backend must decref->free a heap RECORD when it leaves scope.
+# Two drop sites, as in the C-direct oracle:
+#
+#   - dead binding — a `let p = P { .. }` never read gets a `KDrop` at block
+#     exit (boxed bindings only; a raw scalar carries no rc).
+#   - field read  — `p.x` increfs the field, so the native `EField` lowering
+#     drops the owned base after the load.
+#
+# A bare record, a field read and a list OF records are exercised. The gate
+# (`make test-perceus-1048-native-record-leak`) builds it NATIVE under
+# KAI_TRACE_RC and asserts `leaked` stays a small constant independent of the
+# loop count. The `.out.expected` golden gates output parity on both backends.
+
+import loop
+
+type P = { x: Int }
+
+# A dead record binding in a loop — the record is never read.
+fn make_dead(n: Int) : Unit / Stdout {
+  var iter := 0
+  while { iter < n } {
+    let p = P { x: iter }
+    iter := iter + 1
+  }
+}
+
+# A used record binding — the field read must release the base.
+fn sum_fields(n: Int) : Int / Stdout {
+  var acc := 0
+  var iter := 0
+  while { iter < n } {
+    let p = P { x: iter }
+    acc := acc + p.x
+    iter := iter + 1
+  }
+  acc
+}
+
+# A list of records built and dropped each iteration.
+fn make_lists(n: Int) : Unit / Stdout {
+  var iter := 0
+  while { iter < n } {
+    let ps = [P { x: iter }, P { x: iter + 1 }]
+    iter := iter + 1
+  }
+}
+
+fn main() : Int / Stdout {
+  make_dead(1000)
+  make_lists(1000)
+  let s = sum_fields(1000)
+  Stdout.print("sum=#{s}")
+  0
+}

@@ -1,0 +1,14 @@
+# Positive: a row-polymorphic helper called with a body that performs Console:
+# the row variable instantiates to Console and the call type-checks in a
+# `/ Console` context.
+
+fn say_hi() : Unit / Console {
+  Stdout.print("hi")
+}
+
+fn say(body: () -> Unit / e) : Unit / e = body()
+
+fn main() : Int / Console {
+  say(say_hi)
+  0
+}

@@ -1,0 +1,13 @@
+# stdlib `until` through the double-trailing-lambda sugar: the first block is
+# `pred: () -> Bool / e`, the second `body: () -> Unit / e`. `import loop` must
+# also type `loop.repeat` correctly while `list.repeat` is a candidate.
+
+import loop
+
+fn main() : Unit / Console {
+  var i := 5
+  until { i == 0 } {
+    print(int_to_string(i))
+    i := i - 1
+  }
+}

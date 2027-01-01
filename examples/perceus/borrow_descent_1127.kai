@@ -1,0 +1,43 @@
+# Inferred borrow on a read-only tree descent. `lookup` matches `t`, binds the
+# children and recurses into position 0 of itself (borrow-through); the tree
+# is never stored, returned or field-projected, so `t` is inferred borrowed
+# with no annotation (`lookup` is non-`pub`). The gate asserts the result and
+# that incref_total stays well below the owned-convention count.
+
+type Tree = Leaf | Node(Tree, Int, Tree)
+
+fn lookup(t: Tree, k: Int) : Bool = match t {
+  Leaf -> false
+  Node(l, v, r) ->
+    if k == v {
+      true
+    } else if k < v {
+      lookup(l, k)
+    } else {
+      lookup(r, k)
+    }
+}
+
+fn build(n: Int) : Tree =
+  if n <= 0 {
+    Leaf
+  } else {
+    Node(build(n - 1), n, Leaf)
+  }
+
+fn count_hits(t: Tree, i: Int, n: Int, acc: Int) : Int {
+  if i >= n {
+    acc
+  } else {
+    let hit = if lookup(t, i) { 1 } else { 0 }
+    count_hits(t, i + 1, n, acc + hit)
+  }
+}
+
+fn main() : Int / Stdout {
+  let t = build(200)
+  # keys 1..=200 present; probe 0..=999 → 200 hits.
+  let hits = count_hits(t, 0, 1000, 0)
+  Stdout.print(int_to_string(hits))
+  0
+}

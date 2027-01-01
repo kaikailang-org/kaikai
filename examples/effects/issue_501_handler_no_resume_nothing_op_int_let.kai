@@ -1,0 +1,17 @@
+# A handler that does not call `resume`, on a `Nothing`-returning op, with an
+# explicit `: Int` let binding consumed afterward. The handle stmt-expr stores
+# the discarded clause value through `&_discard` between `setjmp` and `longjmp`;
+# the local must be `volatile` to survive the longjmp under -O2.
+
+effect Fail {
+  fail() : Nothing
+}
+
+fn main() : Unit / Stdout {
+  let r: Int = handle {
+    Fail.fail()
+  } with Fail {
+    fail(resume) -> 0
+  }
+  print("r=" ++ int_to_string(r))
+}
