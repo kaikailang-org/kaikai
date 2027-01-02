@@ -1,0 +1,31 @@
+# Perceus reuse-in-place, RC discipline: the arm-exit `kai_decref(_scr)` must
+# not free a reused cell the result still points at. ASAN catches the
+# use-after-free; the output is the running sum.
+
+fn double_all(xs: [Int]): [Int] = match xs {
+  [] -> []
+  [h, ...t] -> [h * 2, ...double_all(t)]
+}
+
+fn sum(xs: [Int]): Int = match xs {
+  [] -> 0
+  [h, ...t] -> h + sum(t)
+}
+
+fn build(n: Int, acc: [Int]): [Int] =
+  if n == 0 { acc } else { build(n - 1, [n, ...acc]) }
+
+fn main(): Int / Console {
+  # Build a fresh 5-element list and chain three `double_all` calls
+  # without any aliasing. Each call's input is the previous call's
+  # unique result, so every top-level cell hits the reuse path.
+  # Spelling the chain manually (rather than via a fold/iterate
+  # helper) keeps each `double_all(...)` an obvious last-use of its
+  # argument — perceus does not insert a `__perceus_dup` wrap.
+  let xs = build(5, [])
+  let r1 = double_all(xs)
+  let r2 = double_all(r1)
+  let r3 = double_all(r2)
+  print("#{sum(r3)}")
+  0
+}

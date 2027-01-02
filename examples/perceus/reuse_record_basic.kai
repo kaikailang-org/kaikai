@@ -1,0 +1,20 @@
+# Perceus reuse-in-place, record rebuild: `shift_x` consumes a `Point` and
+# rebuilds a `Point`. The scrutinee and the rebuild resolve to the same type,
+# so the recogniser emits `__perceus_reuse_record`;
+# `kai_reuse_or_alloc_record` (stage0/runtime.h) reuses the cell when its
+# refcount is unique and otherwise falls back to `kai_record`.
+
+type Point = { x: Int, y: Int, z: Int }
+
+fn shift_x(p: Point, dx: Int): Point = match p {
+  { x: x0, y: y0, z: z0 } -> Point { x: x0 + dx, y: y0, z: z0 }
+}
+
+fn main(): Int / Console {
+  let p = Point { x: 10, y: 20, z: 30 }
+  let q = shift_x(p, 5)
+  print("#{q.x}")
+  print("#{q.y}")
+  print("#{q.z}")
+  0
+}

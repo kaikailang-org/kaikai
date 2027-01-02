@@ -1,0 +1,21 @@
+# Soundness gate: a nominal carrier with an effect-row parameter
+# (`Stream[t, e]`) must thread its row, so an effectful producer
+# consumed in a pure `main` is rejected. The compiler declares no such
+# carrier, so selfhost byte-id cannot detect a row leak; this fixture
+# does.
+
+import stream
+
+effect Tick {
+  tick(): Unit
+}
+
+fn gen(): Unit / Emit[Int] + Tick {
+  Tick.tick()
+  Emit.emit(1)
+}
+
+fn main(): Unit {
+  let s = Stream(gen)
+  stream.each(s, _n => ())
+}

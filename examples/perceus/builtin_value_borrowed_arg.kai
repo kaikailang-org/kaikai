@@ -1,0 +1,19 @@
+# Core builtins passed by value: `map` and `flat_map` consume the function,
+# while a borrowing HOF such as `max_by` leaves it with the caller. Builtin
+# values are static closures, so no round may leak.
+
+fn round(i: Int): Int {
+  let rows = [["a", "#{i}"], ["b"]]
+  let flipped = map(rows, list.reverse)
+  let texts = map([i, i + 1], n => "#{n}")
+  let flat = flat_map(rows, list.reverse)
+  let longest = match max_by(texts, string.length) {
+    Some(s) -> string.length(s)
+    None -> 0
+  }
+  list.length(flipped) + list.length(texts) + list.length(flat) + longest
+}
+
+fn go(i: Int, acc: Int): Int = if i == 0 { acc } else { go(i - 1, acc + round(i)) }
+
+fn main(): Unit / Stdout = Stdout.print("#{go(200, 0)}")

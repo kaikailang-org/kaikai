@@ -1,0 +1,22 @@
+# `handle ... with Io` strips only `Io`. The body calls `Net.fetch`, an
+# op of another effect and none of `Io`'s, so `Net` surfaces in the
+# enclosing row and the program is rejected.
+
+effect Io {
+  print_io(s: String): Unit
+}
+
+effect Net {
+  fetch(s: String): String
+}
+
+fn main(): Int {
+  let r = handle {
+    Net.fetch("http://x")
+    0
+  } with Io {
+    print_io(s, resume) -> resume(())
+    return(x) -> x
+  }
+  r
+}

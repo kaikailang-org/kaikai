@@ -1,0 +1,3 @@
+fn main(): Unit / Stdout {
+  Stdout.print("#{length(['a', 3..'k'])}")
+}

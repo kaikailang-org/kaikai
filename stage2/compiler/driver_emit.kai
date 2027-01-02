@@ -1,0 +1,92 @@
+## The final compile stage: the backend that turns the lowered program into its output.
+
+import compiler.fn_iface
+import compiler.site_ids
+import compiler.util
+import compiler.verdicts
+import compiler.ast
+import compiler.real_lit
+import compiler.written
+import compiler.symtab
+import compiler.resolve_env
+import compiler.driver_cli
+import compiler.call_graph
+import compiler.symid_dump
+import compiler.purity
+import compiler.core_cut
+import compiler.driver_back
+import compiler.kir_syms
+import compiler.kir_tail_report
+import compiler.driver_policy
+import compiler.driver_front
+import compiler.driver_mono
+import compiler.driver_backend
+import compiler.modules_paths
+
+## The exit code of a program that must not be lowered: one whose copies were refused, or whose core cut left out something it needs.
+pub(pkg) fn emit_refused(req: Req, cx: Monoed): Option[Int] / Console {
+  let misses = match cx.monoed.tcut {
+    TypedCut(_, ms) -> list_uniq(core_cut_names(cx.monoed.emit_tab, ms))
+  }
+  if vd_failed([cx.monoed.mf.verdict]) {
+    Some(vd_exit(None, [cx.monoed.mf.verdict]))
+  } else if misses != [] {
+    Some(
+      core_cut_fail(
+        "references a core function that pruning left out, a compiler bug to report with this program",
+        misses
+      )
+    )
+  } else {
+    None
+  }
+}
+
+## Write what the mode asks for: a dump, an object, objects or C text.
+pub(pkg) fn stage_emit(req: Req, cx: BackRun): Int / Console + File + Mutable {
+  let tab = cx.cx.monoed.emit_tab
+  let root = root_module_name(req.path)
+  match req.mode {
+    MCheckSiteIds -> check_site_ids(cx.out.decls.owned, tab)
+    MCheckWrittenEq -> check_written_eq(cx.cx.monoed.mono_decls, tab, cx.cx.monoed.specs)
+    MDumpPurity -> {
+      # The table the backends stamp from, over the same declarations.
+      let marks = purity_analyze(cx.out.decls.owned, entry_id(root, runs_blocks(req.mode)))
+      dump_purity_marks(marks, tab, cx.cx.monoed.specs, root)
+      0
+    }
+    MDumpSymIds -> emit_symids(req, cx)
+    _ -> {
+      # A cycle of calls may pass through a closure another unit runs, so what
+      # is recursive is asked of the program.
+      match filter(cx.out.misses, m => kt_homed(m, root)) {
+        [] -> ()
+        ms -> {
+          let kp = cx.out.kp
+          kt_report(kp.tab, call_nodes(kp), map(ms, m => miss_told(kp_names(kp), m)))
+        }
+      }
+      emit_c(req, cx)
+    }
+  }
+}
+
+fn emit_symids(req: Req, cx: BackRun): Int / Console {
+  let tab = cx.cx.monoed.emit_tab
+  let entry = entry_id(root_module_name(req.path), runs_blocks(req.mode))
+  let ds = cx.out.decls
+  let specs = cx.cx.monoed.specs
+  let core_names = core_mod_names(req.core_mods, [])
+  print(
+    string.join(
+      symid_decl_lines("unbox", tab, specs, core_names, ds.named)
+        ++ symid_decl_lines("perceus", tab, specs, core_names, ds.unboxed)
+        ++ symid_own_lines(tab, specs, core_names, ds.owned)
+        ++ symid_kir_lines(tab, core_names, cx.out.kp)
+        ++ symid_efn_lines(tab, core_names, register_fn_decls(ds.owned, tab, specs, entry))
+        ++ ctor_site_lines(tab, core_names, ds.named),
+      "\n"
+    )
+  )
+  0
+}

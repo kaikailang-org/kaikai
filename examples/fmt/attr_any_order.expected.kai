@@ -1,0 +1,28 @@
+## Module.
+
+#[derive(Eq)]
+#[unstable]
+pub type A = A
+
+#[must_use]
+#[derive(Eq)]
+pub(pkg) type B = B
+
+## Callback.
+#[native_stack]
+extern "C" fn callback(x: Int): Int / Ffi
+
+## Other.
+#[native_stack]
+extern "C" fn other(x: Int): Int / Ffi
+
+## x
+#[constructor]
+# between attributes
+
+pub fn mk(n: Int): M = M { v: n }
+
+## Two lines.
+#[cfg(a)]
+# above the declaration
+pub const K: Int = 1

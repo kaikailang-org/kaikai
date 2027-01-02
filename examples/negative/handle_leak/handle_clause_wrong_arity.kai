@@ -1,0 +1,17 @@
+# Handler clause arity must match the op declaration. `print_io` takes
+# one parameter plus the implicit `resume`; a clause with three before
+# `resume` must be rejected.
+
+effect Io {
+  print_io(s: String): Unit
+}
+
+fn main(): Int {
+  handle {
+    Io.print_io("a")
+    0
+  } with Io {
+    print_io(a, b, c, resume) -> resume(())
+    return(x) -> x
+  }
+}

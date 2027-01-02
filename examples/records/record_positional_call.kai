@@ -1,0 +1,10 @@
+# Calling a record type name fills its fields in declaration order.
+
+type User = { name: String, age: Int }
+
+fn nom(u: User): String = u.name
+
+fn main(): Unit / Console {
+  let b = User("ada", 36)
+  print(nom(b))
+}

@@ -1,0 +1,24 @@
+# Reuse-in-place must stay enabled when the original IS dead after the rewrite
+# (no live alias): the donor is unique, so `KIncrefIfShared` increfs nothing
+# and the children MOVE into the rebuild, recycling the cells. The gate
+# asserts this binary reports a non-zero `reuse_in_place` under KAI_TRACE_RC —
+# a conservative fresh-allocate everywhere would show 0.
+
+type Tree = Leaf(Int) | Node(Tree, Tree)
+
+fn tinc(t: Tree): Tree = match t {
+  Leaf(n) -> Leaf(n + 1)
+  Node(l, r) -> Node(tinc(l), tinc(r))
+}
+
+fn ttotal(t: Tree): Int = match t {
+  Leaf(n) -> n
+  Node(l, r) -> ttotal(l) + ttotal(r)
+}
+
+fn main(): Int / Stdout {
+  let t = Node(Node(Leaf(1), Leaf(2)), Node(Leaf(3), Leaf(4)))
+  let t2 = tinc(t)
+  Stdout.print("new=#{ttotal(t2)}")
+  0
+}

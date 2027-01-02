@@ -1,0 +1,21 @@
+# A lambda producer with `var` state and a function-typed parameter `yield` of
+# `(Int) -> Bool / Stdout`. The disjoint `State[Int]` (`var i`) and `State[Bool]`
+# (`var go`) cells must not cross-unify in the shared `while` row, so `yield`
+# keeps its declared type.
+import loop
+
+fn source(n: Int): ((Int) -> Bool / Stdout) -> Unit / Stdout = yield => {
+  var i := 0
+  var go := true
+  while { go and i < n } {
+    go := yield(i)
+    i := i + 1
+  }
+}
+
+fn main(): Unit / Stdout {
+  source(3)(x => {
+    Stdout.print("got #{x}")
+    true
+  })
+}

@@ -1,0 +1,18 @@
+# A variant arm with a binder slot next to an empty-list slot
+# (`TyName(nm, [])`), followed by a catch-all. The list slot routes the arm
+# through the lone-list-slot path (lm_emit_cells); the sibling binder `nm`
+# must still get its KLet, or the arm body reads an unbound register.
+
+type TyKind = TyName(String, [Int]) | TyOther(Int)
+
+fn describe(k: TyKind): String = match k {
+  TyName(nm, []) -> nm
+  TyOther(n) -> "#{n}"
+  _ -> "rest"
+}
+
+fn main(): Unit / Stdout {
+  Stdout.print(describe(TyName("empty-args", [])))
+  Stdout.print(describe(TyName("with-args", [1, 2])))
+  Stdout.print(describe(TyOther(42)))
+}

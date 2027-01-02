@@ -1,0 +1,27 @@
+# A map-pipe `|` with a record-field stage, piped into a fusible terminal
+# (`sum`/`product`/`length`), must fuse AND type-check.
+#
+# The purity gate synthesises each stage in isolation to read its effect row.
+# An unannotated `(r) => r.amount` defers the field access on a receiver tyvar
+# the probe never pins, so the probe's deferred fields must be rolled back, or
+# they drain as a spurious "type annotation needed".
+
+type Record = { amount: Int, active: Bool }
+
+fn total_active(records: [Record]): Int =
+  records
+    |> list.filter(r => r.active)
+    | (r => r.amount)
+    |> list.sum
+
+fn main(): Unit / Stdout {
+  let records = [
+    Record { amount: 100, active: true },
+    Record { amount: 50, active: false },
+    Record { amount: 25, active: true }
+  ]
+  # bare minimal shape: map-pipe field stage straight into a terminal.
+  let bare = records | (r => r.amount) |> list.sum
+  Stdout.print("#{total_active(records)}")
+  Stdout.print("#{bare}")
+}

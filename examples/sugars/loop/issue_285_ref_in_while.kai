@@ -1,0 +1,16 @@
+# The `loop.while` mirror of `issue_285_ref_in_until`: the trailing lambda must
+# capture the shadowing parameter `count`.
+
+import loop
+
+fn body(count: Ref[Int]): Unit / Mutable {
+  while { (@count) < 3 } {
+    count := (@count) + 1
+  }
+}
+
+fn main(): Unit / Mutable + Console {
+  let count = Mutable.ref_make(0)
+  body(count)
+  print("#{@count}")
+}

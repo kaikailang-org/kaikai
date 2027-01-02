@@ -1,0 +1,16 @@
+# An alias is structural across parameters, return types and `let`
+# bindings.
+
+type Counter = Int
+
+fn bump(c: Counter): Counter = c + 1
+
+fn label(c: Counter): String = "count=" ++ "#{c}"
+
+fn main(): Int / Stdout {
+  let c0: Counter = 0
+  let c1 = bump(c0)
+  let c2 = bump(c1)
+  Stdout.print(label(c2))
+  0
+}

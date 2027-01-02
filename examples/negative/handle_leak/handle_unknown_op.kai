@@ -1,0 +1,17 @@
+# Negative fixture (handle contract): the handler head `NotAnEffect` is
+# not a declared effect. The typer rejects it, and the `print_io`
+# clause with it as an unknown op on `NotAnEffect`.
+
+effect Io {
+  print_io(s: String): Unit
+}
+
+fn main(): Int {
+  handle {
+    Io.print_io("a")
+    0
+  } with NotAnEffect {
+    print_io(s, resume) -> resume(())
+    return(x) -> x
+  }
+}

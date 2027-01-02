@@ -1,0 +1,31 @@
+# Multi-clause function body for a recursive list traversal: list-spread
+# patterns with a `when` guard inside the case-block form.
+
+type Entry = { key: String, val: Int }
+
+type Lookup = Found(Int) | Missing
+
+fn lookup(xs: [Entry], k: String): Lookup = match xs, k {
+  [], _ -> Missing
+  [e, ..._], n if e.key == n -> Found(e.val)
+  [_, ...rest], n -> lookup(rest, n)
+}
+
+fn show(r: Lookup): String =
+  match r {
+    Found(v) -> "found=#{v}"
+    Missing -> "missing"
+  }
+
+fn main(): Int / Console {
+  let table = [
+    Entry { key: "a", val: 1 },
+    Entry { key: "b", val: 2 },
+    Entry { key: "c", val: 3 }
+  ]
+  print(show(lookup(table, "a")))
+  print(show(lookup(table, "c")))
+  print(show(lookup(table, "z")))
+  print(show(lookup([], "x")))
+  0
+}

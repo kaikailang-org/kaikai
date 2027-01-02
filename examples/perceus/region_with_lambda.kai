@@ -1,0 +1,17 @@
+# A closure created inside a `region { }` escapes it: it is the block's value
+# and is applied AFTER the arena is freed. Two things keep this sound:
+#   1. closures are not arena-routed: the object is built with `kai_closure`
+#      and lives on the RC heap from birth;
+#   2. the lambda BODY is emitted with in_region = false (the carve-out in
+#      emit_lam_helper), so its allocations land on the RC heap too.
+# `base` is a scalar Int copied into the closure, and the body returns it
+# directly so only the region carve-out is under test. ASAN guards the
+# apply-after-pop.
+fn main(): Unit {
+  let get = region {
+    let base = 42
+    () => base
+  }
+  # `get` outlives the region's arena; apply it here.
+  println("#{get()}")
+}

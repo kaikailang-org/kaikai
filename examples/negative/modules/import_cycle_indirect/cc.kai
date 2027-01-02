@@ -1,0 +1,4 @@
+import ca
+
+## C.
+pub fn fc(): Int = 3

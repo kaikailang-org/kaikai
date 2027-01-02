@@ -1,0 +1,23 @@
+# `#[unstable]` must be transparent to type-alias expansion: a wrapped alias
+# that stays nominal mismatches its 2-tuple body at every `Dup[Int]` use.
+
+#[unstable]
+pub type Dup[t] = (t, t)
+
+fn first(p: Dup[Int]): Int {
+  match p {
+    (a, _) -> a
+  }
+}
+
+fn second(p: Dup[Int]): Int {
+  match p {
+    (_, b) -> b
+  }
+}
+
+fn main(): Unit / Console {
+  let p = (3, 7)
+  print("#{first(p)}")
+  print("#{second(p)}")
+}

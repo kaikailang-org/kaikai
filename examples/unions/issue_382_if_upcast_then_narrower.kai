@@ -1,0 +1,23 @@
+# A narrower `then` branch (`Result[_, ErrorA]`) upcasts to the
+# annotated return type.
+
+type ErrorA = NoDefinida(String)
+
+type ErrorB = | DivCero
+
+type ErrorAB = ErrorA | ErrorB
+
+fn lookup(xs: [Real], i: Int): Result[Real, ErrorAB] =
+  if i < 0 {
+    Err(NoDefinida("neg"))
+  } else {
+    lookup(xs, i - 1)
+  }
+
+fn main(): Int / Stdout {
+  match lookup([], 2) {
+    Ok(_) -> Stdout.print("ok")
+    Err(_) -> Stdout.print("err")
+  }
+  0
+}

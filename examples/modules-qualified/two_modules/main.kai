@@ -1,0 +1,10 @@
+# Two modules imported in one file, their distinct names reached through the
+# qualified surface.
+
+import arith
+import scaler
+
+fn main() {
+  print("#{arith.op(41)}")
+  print("#{scaler.scale(4)}")
+}

@@ -1,0 +1,21 @@
+# KAI_MAX_HEAP containment gate (`make test-heap-limit`): doubles a string to
+# ~256 MB (64-byte seed, 22 doublings), so the growth is charged at
+# `kai_string_concat`. Under `KAI_MAX_HEAP=64m` the runtime aborts clean
+# ("kai: heap limit exceeded", exit 1); under a high cap or unset it
+# completes and prints the final length. The target is bounded and every run
+# has a timeout. `string.repeat` is avoided: it is not tail recursive and
+# would overflow the stack.
+
+fn double_n(s: String, n: Int): String =
+  if n == 0 {
+    s
+  } else {
+    double_n(s ++ s, n - 1)
+  }
+
+fn main(): Int / Stdout {
+  let seed = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  let grown = double_n(seed, 22)
+  Stdout.print("len=#{string.length(grown)}\n")
+  0
+}

@@ -1,0 +1,48 @@
+# Smoke for the public `process.start` / `process.wait` wrappers: spawns
+# `/bin/echo hello` and expects `Exited(0)`. The child inherits stdout, so
+# `hello` is in the golden; the parent prints nothing before the wait to keep
+# the order deterministic. `kill` and `exit` are covered by
+# examples/effects/process_basic.kai.
+
+import os.process
+
+fn check_exit(label: String, e: Exit): Int / Stdout =
+  match e {
+    Exited(0) -> {
+      Stdout.print(label ++ " ok")
+      0
+    }
+    Exited(_) -> {
+      Stdout.print(label ++ " FAIL: nonzero exit")
+      1
+    }
+    Signaled(_) -> {
+      Stdout.print(label ++ " FAIL: signaled")
+      1
+    }
+  }
+
+fn main(): Int / Process + Stdout {
+  match process.start("/bin/echo", ["hello"]) {
+    Err(msg) -> {
+      Stdout.print("start FAIL: " ++ msg)
+      1
+    }
+    Ok(child) -> match process.wait(child) {
+      Err(msg) -> {
+        Stdout.print("wait FAIL: " ++ msg)
+        1
+      }
+      Ok(e) -> {
+        let rc = check_exit("wait", e)
+        if rc == 0 {
+          Stdout.print("done")
+          0
+        } else {
+          Stdout.print("done with errors")
+          rc
+        }
+      }
+    }
+  }
+}

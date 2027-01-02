@@ -1,0 +1,22 @@
+# `spawn_actor` inside `with_mailbox` needs the default Spawn handler
+# installed at startup.
+
+import actor
+import spawn
+
+type Cmd = Run | Stop
+
+fn body(): Unit / Actor[Cmd] {
+  match Actor.receive() {
+    Run -> ()
+    Stop -> ()
+  }
+}
+
+fn main(): Unit / Spawn + Console {
+  with_mailbox {
+    let pid: Pid[Cmd] = spawn_actor(body)
+    Actor.send(pid, Stop)
+  }
+  Stdout.print("spawn-actor-in-mailbox OK")
+}

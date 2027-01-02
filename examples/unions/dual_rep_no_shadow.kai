@@ -1,0 +1,21 @@
+# Pre-declared types compose into a union. Matching narrows on each
+# component, and a component value reaches `Mixed` through the D3
+# upcast.
+
+type Color = Red | Green | Blue
+
+type Other = Square | Circle
+
+type Mixed = Color | Other
+
+fn describe(m: Mixed): String = match m {
+  c : Color -> "color"
+  o : Other -> "other"
+}
+
+fn main(): Int / Stdout {
+  let c: Color = Red
+  Stdout.print(describe(c))
+  Stdout.print(describe(Square))
+  0
+}

@@ -1,0 +1,18 @@
+fn kaiu_interpolation__greet(x_0: i64) : box {
+  entry:
+    .t0: box = kaiu_protocols____pimpl_Show_Int_show(x_0)
+    .t1: box = prim kai_nil()
+    .t2: box = prim kai_cons(.t0, .t1)
+    .t3: box = prim kai_cons("x is ", .t2)
+    .t4: box = kaix_core_string_concat_all(.t3)
+    ret .t4
+}
+
+fn kaiu_main() : box {
+  entry:
+    .t0: box = prim kai_unw_fiber()
+    .t1: box = kaiu_interpolation__greet(42)
+    .t2: box = perform Stdout.print(.t1)
+    ret .t2
+}
+

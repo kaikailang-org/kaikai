@@ -1,0 +1,23 @@
+# Generalised `sum` / `product` over the `Numeric` ring: one program folds an
+# `[Int]` and a `[Real]` under the same generic aggregates, so the ring ops
+# (`add`/`mul`/`zero`/`one`) dispatch per concrete type.
+fn main() {
+  let si = sum([1, 2, 3, 4])
+  let pi = product([1, 2, 3, 4])
+  let sr = sum([1.5, 2.5, 1.0])
+  let pr = product([2.0, 3.0, 0.5])
+  let se: Int = sum([])
+  let pe: Int = product([])
+  print("sum_int = ")
+  println("#{si}")
+  print("product_int = ")
+  println("#{pi}")
+  print("sum_real = ")
+  println("#{sr}")
+  print("product_real = ")
+  println("#{pr}")
+  print("sum_empty = ")
+  println("#{se}")
+  print("product_empty = ")
+  println("#{pe}")
+}

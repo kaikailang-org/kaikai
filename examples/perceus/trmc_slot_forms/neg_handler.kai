@@ -1,0 +1,19 @@
+effect Ask {
+  ask(): Int
+}
+
+fn tower(n: Int): [Int] =
+  if n == 0 {
+    []
+  } else {
+    [
+      handle {
+        Ask.ask()
+      } with Ask {
+        ask(resume) -> resume(list.length(tower(n - 1)))
+      },
+      ...tower(n - 1)
+    ]
+  }
+
+fn main(): Unit / Stdout = Stdout.print("#{list.length(tower(4))}")

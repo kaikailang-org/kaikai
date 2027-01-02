@@ -1,0 +1,11 @@
+# `driver` makes a bare `tag("hi")`: with `tag_str.tag(String)` and
+# `tag_int.tag(Int)` in scope, receiver-type narrowing
+# (`try_bare_call_narrow`) must pick `tag_str.tag`, yielding "STR:hi".
+# `root_fns` is empty for an imported module, so the user's root
+# `fn tag(Int)` (in main.kai) is invisible here.
+
+import tag_str
+import tag_int
+
+## Bare-call `tag` whose narrowing must stay user-independent.
+pub fn driver(): String = tag("hi")

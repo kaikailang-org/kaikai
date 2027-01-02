@@ -1,0 +1,26 @@
+fn kaiu_atoms_calls__add(a_0: i64, b_1: i64) : i64 {
+  entry:
+    .t0: i64 = prim i+(a_0, b_1)
+    ret .t0
+}
+
+fn kaiu_atoms_calls__triple(n_0: i64) : i64 {
+  entry:
+    .t0: i64 = kaiu_atoms_calls__add(n_0, n_0)
+    .t1: i64 = kaiu_atoms_calls__add(n_0, .t0)
+    ret .t1
+}
+
+fn kaiu_main() : box {
+  entry:
+    .t0: box = prim kai_unw_fiber()
+    .t1: i64 = kaiu_atoms_calls__triple(7)
+    r_0: i64 = .t1
+    .t2: box = kaiu_protocols____pimpl_Show_Int_show(r_0)
+    .t3: box = prim kai_nil()
+    .t4: box = prim kai_cons(.t2, .t3)
+    .t5: box = kaix_core_string_concat_all(.t4)
+    .t6: box = perform Stdout.print(.t5)
+    ret .t6
+}
+

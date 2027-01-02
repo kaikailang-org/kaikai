@@ -1,0 +1,11 @@
+# A user-declared effect in `main`'s row has no default handler, so a
+# program that installs none before `main` runs must be rejected.
+
+effect Net {
+  fetch(url: String): String
+}
+
+fn main(): Int / Net {
+  let _ = Net.fetch("x")
+  0
+}

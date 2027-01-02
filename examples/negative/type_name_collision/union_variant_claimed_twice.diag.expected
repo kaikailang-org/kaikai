@@ -1,0 +1,3 @@
+error: type 'Int' is declared by both 'type A = ...'
+union_variant_claimed_twice.kai:6:1
+= help: 'Int' is a built-in type's name, so rename one of the two variants

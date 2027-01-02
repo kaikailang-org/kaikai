@@ -1,0 +1,25 @@
+# `walk` reads `xs` only as the match scrutinee and does not pass it to
+# the self tail call. `walk` must not emit a drop of `xs`: the
+# scrutinee reference is already released before the jump, so a second
+# drop would double-free.
+
+fn make_range_loop(n: Int, acc: [Int]): [Int] {
+  if n <= 0 {
+    acc
+  } else {
+    make_range_loop(n - 1, [n, ...acc])
+  }
+}
+
+fn walk(xs: [Int], acc: Int): Int {
+  match xs {
+    [] -> acc
+    [h, ...t] -> walk(t, acc + h)
+  }
+}
+
+fn main() {
+  let xs = make_range_loop(1_000, [])
+  let s = walk(xs, 0)
+  print("walk(1..1000) = #{s}")
+}

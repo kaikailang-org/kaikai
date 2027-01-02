@@ -1,0 +1,10 @@
+# Single-unit case of the stdlib `impl[u: Measure] Show for Real<u>`: the
+# value renders with its unit suffix.
+
+unit USD
+
+fn main(): Int {
+  let price: Real<USD> = 199.95<USD>
+  print("price = #{price}")
+  0
+}

@@ -1,0 +1,60 @@
+## The C backend: the lowered program as C text or as a dump of its KIR.
+
+import compiler.emit_shared_syms
+import compiler.fn_iface
+import compiler.util
+import compiler.ast
+import compiler.real_lit
+import compiler.written
+import compiler.symtab
+import compiler.modules_paths
+import compiler.driver_cli
+import compiler.kir
+import compiler.kir_syms
+import compiler.kir_dump
+import compiler.kir_live
+import compiler.kir_c_fn
+import compiler.kir_c_prog
+import compiler.driver_back
+import compiler.driver_policy
+
+## The kind of program `mode` builds.
+pub(pkg) fn build_mode(mode: Mode): BuildMode = match mode_program(mode) {
+  MTest -> BMTest
+  MBench -> BMBench
+  MPropCheck -> BMCheck
+  _ -> BMBuild
+}
+
+pub(pkg) fn emit_c(req: Req, cx: BackRun): Int / Console + File {
+  let out = match req.mode {
+    MEmitKir(_) -> kir_dump_program(cx.out.kp)
+    MEmitKirNoInline(_) -> kir_dump_program(cx.out.kp)
+    _ -> c_text(req, cx)
+  }
+  match req.batch_out {
+    Some(op) -> match __file_write(op, cat2(out, "\n")) {
+      Ok(_) -> 0
+      Err(e) -> {
+        eprint("kaic2: cannot write `#{op}`: #{e}")
+        1
+      }
+    }
+    None -> {
+      print(out)
+      0
+    }
+  }
+}
+
+fn c_text(req: Req, cx: BackRun): String {
+  let tab = cx.cx.monoed.emit_tab
+  let decls = cx.out.decls.owned
+  let entry = entry_id(root_module_name(req.path), runs_blocks(req.mode))
+  let nfns = register_fn_decls(decls, tab, cx.cx.monoed.specs, entry)
+  let nvariants = register_variants(decls, tab)
+  let bmode = build_mode(req.mode)
+  let kp = kir_live(cx.out.kp, decls, nfns, bmode)
+  let ps = KcFnPrinters { def: kc_fn_def, proto: kc_fn_proto, thunk: kc_fn_thunk }
+  kc_program(kp, ps, bmode, decls, nfns, nvariants)
+}

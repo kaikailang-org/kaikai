@@ -1,0 +1,5 @@
+refutable pattern in `let`: missing B
+refutable pattern in `let`: missing the empty list `[]`
+refutable pattern in `let`: `(_, None)` is not matched
+refutable pattern in `let`: it does not match every value
+say what the block is worth otherwise (`let Some(x) = e else v`), or use `match`

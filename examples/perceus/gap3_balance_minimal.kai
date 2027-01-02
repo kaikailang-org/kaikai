@@ -1,0 +1,40 @@
+# Minimal `balance`-style LL rotation, the shape of
+# `examples/perceus/rb_tree.kai` without the color tag: arm binders read
+# several times across nested sub-arms must balance their increfs with
+# arm-exit drops, so `live_peak` stays bounded.
+
+type T = Leaf | Node(T, Int, T)
+
+fn rotate(t: T): T = match t {
+  Leaf -> Leaf
+  Node(l, k, r) -> match l {
+    Node(ll, lk, lr) -> match ll {
+      Node(lll, llk, llr) ->
+        Node(Node(lll, llk, llr), lk, Node(lr, k, r))
+      Leaf -> match lr {
+        Node(lrl, lrk, lrr) ->
+          Node(Node(ll, lk, lrl), lrk, Node(lrr, k, r))
+        Leaf -> Node(l, k, r)
+      }
+    }
+    Leaf -> Node(l, k, r)
+  }
+}
+
+fn driver(n: Int, acc: T): T =
+  if n <= 0 {
+    acc
+  } else {
+    driver(n - 1, rotate(Node(acc, n, Leaf)))
+  }
+
+fn size(t: T): Int = match t {
+  Leaf -> 0
+  Node(l, _, r) -> 1 + size(l) + size(r)
+}
+
+fn main(): Int / Console {
+  let t = driver(8, Leaf)
+  print("#{size(t)}")
+  0
+}

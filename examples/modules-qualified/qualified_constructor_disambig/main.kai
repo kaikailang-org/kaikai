@@ -1,0 +1,28 @@
+# Qualified variant constructors `mod.Ctor` in expression and pattern
+# position. The parser folds the qualifier into `EField(EVar(mod), "Ctor")`;
+# rqc rewrites it to `EVar("Ctor")` once the module table confirms `mod`
+# exports `Ctor`.
+
+import auth
+import billing
+
+fn describe_a(s: auth.AuthStatus): String {
+  match s {
+    auth.Active -> "auth: active"
+    auth.Suspended -> "auth: suspended"
+  }
+}
+
+fn describe_b(s: billing.BillStatus): String {
+  match s {
+    billing.Pending -> "billing: pending"
+    billing.Paid -> "billing: paid"
+  }
+}
+
+fn main() {
+  let a = auth.Active
+  let b = billing.Pending
+  print(describe_a(a))
+  print(describe_b(b))
+}

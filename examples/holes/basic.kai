@@ -1,0 +1,8 @@
+fn greet(name: String): String {
+  let excited = "!"
+  name ++ ?answer
+}
+
+fn main() {
+  print(greet("world"))
+}

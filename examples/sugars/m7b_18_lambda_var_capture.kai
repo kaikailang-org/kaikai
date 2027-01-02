@@ -1,0 +1,13 @@
+# A `var` declared inside a lambda body is bound, not captured.
+
+fn main(): Int {
+  let f = () => {
+    var counter := 0
+    counter.set(counter.get() + 1)
+    counter.set(counter.get() + 1)
+    counter.get()
+  }
+  let r = f()
+  assert r == 2
+  0
+}

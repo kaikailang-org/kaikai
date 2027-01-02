@@ -1,0 +1,16 @@
+# A trailing comment on the last source line of a multi-line construct must
+# round-trip inline, not demote to a leading comment on the next `kai fmt`
+# pass.
+
+# A single-arm sum that is not at end of file.
+pub type Tag
+  = Mk(Int)  # the wrapped tag value
+
+fn use_tag(t: Tag): Int = match t {
+  Mk(n) -> n
+}
+
+# `Thunk` must stay the file's last source line: its only arm carries the
+# trailing comment.
+pub type Thunk
+  = Th(String, String)  # name -> body symbol

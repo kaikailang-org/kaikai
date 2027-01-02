@@ -1,0 +1,18 @@
+# A block lambda may bind its parameter with a tuple pattern: `{ (a, b) -> ... }`
+# destructures a `Pair` inline. It desugars to
+# `{ p -> match p { (a, b) -> body } }`, reusing the match lowering.
+#
+# The arrow form `(a, b) => ...` still means a two-parameter lambda. Both shapes
+# are exercised below.
+
+fn apply2(p: Pair[Int, String], f: (Pair[Int, String]) -> String): String = f(p)
+
+fn main(): Unit / Stdout {
+  # Block lambda with a tuple-pattern binder.
+  let p = Pair { fst: 7, snd: "x" }
+  Stdout.print(apply2(p) { (n, s) -> "destruct: #{n}:#{s}" })
+
+  # Arrow `(a, b) =>` is a two-parameter lambda.
+  let add = (a: Int, b: Int) => a + b
+  Stdout.print("arrow2: #{add(2, 5)}")
+}

@@ -1,0 +1,26 @@
+# Regions benchmark, ESCAPE-FREE case: the block folds its lists to a SCALAR,
+# so no deep-copy-out fires. Pairs with region_bench_scratch_heap.kai. N is
+# kept small so the fixture runs fast; figures in
+# docs/benchmarks/region-120-2026-05-31.md.
+fn sum_list(xs: [Int]): Int =
+  match xs {
+    [] -> 0
+    [h, ...t] -> h + sum_list(t)
+  }
+
+fn loop_run(n: Int, acc: Int): Int =
+  if n == 0 {
+    acc
+  } else {
+    let s = region {
+      let a = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+      let b = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+      let c = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+      sum_list(a) + sum_list(b) + sum_list(c)
+    }
+    loop_run(n - 1, acc + s)
+  }
+
+fn main(): Unit {
+  println("#{loop_run(1000, 0)}")
+}

@@ -1,0 +1,17 @@
+# Variant patterns over a union scrutinee: a `type T = A | B | C` is
+# matched by its variant names (`match c { A -> ..., B -> ... }`).
+
+type Color = Red | Green | Blue
+
+fn show(c: Color): String = match c {
+  Red -> "red"
+  Green -> "green"
+  Blue -> "blue"
+}
+
+fn main(): Int / Stdout {
+  Stdout.print(show(Red))
+  Stdout.print(show(Green))
+  Stdout.print(show(Blue))
+  0
+}

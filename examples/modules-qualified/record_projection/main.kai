@@ -1,0 +1,10 @@
+# With no imports the module table is empty, so every `x.f` stays a record
+# field projection.
+
+pub type Point = { x: Int, y: Int }
+
+fn main() {
+  let p = Point { x: 3, y: 4 }
+  print("#{p.x}")
+  print("#{p.y}")
+}

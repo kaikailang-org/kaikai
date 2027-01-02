@@ -1,0 +1,5 @@
+import mid
+
+fn main(): Unit / Console {
+  print("#{leaf_private_helper()}")
+}

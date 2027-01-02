@@ -1,0 +1,18 @@
+# `State[T]` is a builtin parameterised effect. `with State[Int](0) { ... }`
+# installs a handler whose state starts at 0; clauses thread it through
+# `resume`'s 2-arg form (`resume((), v)` writes the new state). After two
+# set/get/inc cycles, the final get returns 2.
+
+fn main(): Int {
+  let r = handle {
+    State.set(State.get() + 1)
+    State.set(State.get() + 1)
+    State.get()
+  } with State[Int](0) {
+    get(resume) -> resume(state)
+    set(v, resume) -> resume((), v)
+    return(x) -> x
+  }
+  assert r == 2
+  0
+}

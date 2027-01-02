@@ -1,0 +1,32 @@
+# An owned variant arm's alias binders are dup'd at every nesting depth:
+# `DRec(tn, TBRecord(fields))` binds `fields` two levels down, and passing it
+# to a consuming call must not release the ref the decl's slot still holds.
+# `lookup` runs TWICE over the same list so a use-after-free shows.
+
+type TB = TBRecord([String]) | TBOther(Int)
+
+type DR = DRec(String, TB) | DPlain(String)
+
+fn has_field(fields: [String], target: String): Bool = match fields {
+  [] -> false
+  [f, ...rest] -> if f == target { true } else { has_field(rest, target) }
+}
+
+fn lookup(ds: [DR], nm: String, target: String): Bool = match ds {
+  [] -> false
+  [d, ...rest] -> match d {
+    DRec(tn, TBRecord(fields)) ->
+      if tn == nm { has_field(fields, target) } else { lookup(rest, nm, target) }
+    _ -> lookup(rest, nm, target)
+  }
+}
+
+fn yn(b: Bool): String = if b { "yes" } else { "no" }
+
+fn main(): Unit / Console {
+  let ds = [DPlain("p"), DRec("A", TBRecord(["x", "y"])), DRec("B", TBOther(7))]
+  let first = lookup(ds, "A", "y")
+  let second = lookup(ds, "A", "zz")
+  Stdout.print("first=#{yn(first)}")
+  Stdout.print("second=#{yn(second)}")
+}

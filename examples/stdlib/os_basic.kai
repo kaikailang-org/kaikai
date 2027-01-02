@@ -1,0 +1,25 @@
+# os/ stdlib smoke: the env / args wrappers.
+#
+# The test runner passes no extra args, so `args.argv()` is empty. PATH is
+# reported by shape only, and the golden expects it to be set.
+#
+# Effect row: `Stdout + Env`; the runtime installs the default Env handler
+# around `main`.
+
+import os.env
+import os.args
+
+fn main(): Unit / Stdout + Env {
+  # env.get — Some/None is content-dependent; we report the shape
+  # rather than the value so the golden doesn't depend on the
+  # caller's $PATH.
+  match env.get("PATH") {
+    Some(_) -> Stdout.print("env.get PATH: some")
+    None -> Stdout.print("env.get PATH: none")
+  }
+
+  # args.argv — the test runner does not pass extra args, so the
+  # length is deterministic.
+  let av = args.argv()
+  Stdout.print("args.argv length: " ++ "#{list.length(av)}")
+}

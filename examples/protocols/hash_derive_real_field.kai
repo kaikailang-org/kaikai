@@ -1,0 +1,24 @@
+# `#[derive(Hash)]` on records / sums with Real and String fields is
+# field-sensitive: distinct field values, including same-length strings,
+# produce distinct hashes.
+
+#[derive(Hash)]
+type Vec2 = { x: Real, y: Real }
+
+#[derive(Hash)]
+type Tagged = Labelled(String, Real) | Anon(Int)
+
+fn main(): Int {
+  let a = Vec2 { x: 1.5, y: 2.5 }
+  let b = Vec2 { x: 1.5, y: 2.5 }
+  let c = Vec2 { x: 2.5, y: 1.5 }
+  if hash(a) == hash(b) { print("a==b (ok)") } else { print("a!=b (BUG)") }
+  if hash(a) == hash(c) { print("a==c (BUG)") } else { print("a!=c (ok)") }
+
+  # String field through the FNV builtin: "cat" / "dog" differ even at
+  # equal length, so the derived hashes differ.
+  let p = Labelled("cat", 0.0)
+  let q = Labelled("dog", 0.0)
+  if hash(p) == hash(q) { print("p==q (BUG)") } else { print("p!=q (ok)") }
+  0
+}

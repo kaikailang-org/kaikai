@@ -1,0 +1,17 @@
+# Under `edition = "tongariki"` only the seeded `List → list` mapping takes part
+# in pipe dispatch. The convention-based walk of user `pub type` heads is gated
+# off, but pipes against `[a]` work through the seeded entry.
+
+fn main(): Unit / Console {
+  let xs = [1, 2, 3, 4]
+  let r = xs | { x -> x * 10 } | { x -> x + 1 }
+  match r {
+    [a, b, c, d] -> {
+      print("#{a}")
+      print("#{b}")
+      print("#{c}")
+      print("#{d}")
+    }
+    _ -> print("unexpected")
+  }
+}

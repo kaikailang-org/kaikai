@@ -1,0 +1,10 @@
+# A raw (`MUnboxed`) `let` read inside a `#{...}` interpolation slot stays
+# unboxed and must still compile.
+#
+#   $ kai run examples/perceus/unbox_phase2_r8_let_in_interp.kai
+#   v=42
+
+fn main(): Unit / Stdout {
+  let n = 42
+  Stdout.print("v=#{n}")
+}

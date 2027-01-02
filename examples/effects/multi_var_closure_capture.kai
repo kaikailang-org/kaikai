@@ -1,0 +1,19 @@
+# A closure that captures TWO or more handler-id sentinels (`__alias_id__<a>`)
+# of the SAME effect, then performs through BOTH. Each `var` is a nested `State`
+# handler, so the evidence frame must be per install SITE, not per effect name,
+# or the two nodes collide in a self-cycle and the lookup loops forever.
+#
+# The body MUST read and write both cells to exercise the multi-capture path.
+
+import loop
+
+fn main(): Unit / Console {
+  var i := 0
+  var other := 100
+  while { i < 3 } {
+    other := other + i
+    i := i + 1
+  }
+  print("i=" ++ "#{i}")
+  print("other=" ++ "#{other}")
+}

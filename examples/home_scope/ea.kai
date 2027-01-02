@@ -1,0 +1,6 @@
+## m
+
+## e
+pub effect Emit {
+  emit_ea(): Unit
+}

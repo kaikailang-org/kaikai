@@ -1,0 +1,8 @@
+# `string.concat` — public wrapper over the runtime primitive `string_concat`.
+
+fn main(): Unit / Console {
+  print(string.concat("ho", "la"))
+  print(string.concat("", "abc"))
+  print(string.concat("abc", ""))
+  print(string.concat("", ""))
+}

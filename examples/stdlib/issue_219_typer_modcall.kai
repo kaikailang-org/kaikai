@@ -1,0 +1,13 @@
+# The typer's EModCall lookup must honour the explicit qualifier rather than look
+# the bare name up: the helper module exports `repeat(String, Int) -> String` and
+# core has `list.repeat[a, Int] -> [a]`, so both register under `repeat`.
+# `list.repeat(0, 3)` and the helper's `repeat("ab", 2)` each get their declaring
+# module's scheme, whatever the insert order. Run by `test-issue-219-modcall`.
+
+import issue_219_typer_modcall_lib
+
+fn main() {
+  let xs = list.repeat(0, 3)
+  println("#{list.length(xs)}")
+  println(issue_219_typer_modcall_lib.repeat("ab", 2))
+}

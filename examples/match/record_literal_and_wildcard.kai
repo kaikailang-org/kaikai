@@ -1,0 +1,17 @@
+# Record `match` with literal-field and wildcard arms. The rewrite to
+# `PRecord` replaces only `PVariantRecord` patterns that name a record
+# alias, walking into nested patterns, so literal fields still test.
+
+type P = { x: Int, y: Int }
+
+fn classify(p: P): String =
+  match p {
+    P { x: 0, y: 0 } -> "origin"
+    P { x: _, y: _ } -> "other"
+  }
+
+fn main(): Int / Console {
+  print(classify(P { x: 0, y: 0 }))
+  print(classify(P { x: 1, y: 2 }))
+  0
+}

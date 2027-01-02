@@ -1,0 +1,18 @@
+# `handle ... with Eff { ... }` removes `Eff` from the body's row, so `main`
+# calls `Io.print` without declaring `/ Io`.
+
+effect Io {
+  print(s: String): Unit
+}
+
+fn main(): Int {
+  let r = handle {
+    Io.print("inside")
+    7
+  } with Io {
+    print(s, resume) -> resume(())
+    return(x) -> x
+  }
+  assert r == 7
+  0
+}

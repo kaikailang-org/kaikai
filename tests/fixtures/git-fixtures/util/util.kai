@@ -1,0 +1,4 @@
+import greet
+
+pub fn shout(name: String): String =
+  greet.greet(name) ++ " (shouted)"

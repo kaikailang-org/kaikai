@@ -1,0 +1,46 @@
+# Typer paths exercised together:
+#
+#   - a user-declared effect (`effect Logger { log(...) }`),
+#   - a handler with explicit clauses processing a stream of typed events,
+#   - `each` taking an effectful callback,
+#   - `#derive(Show)` on a sum type with String payload, called inline via
+#     `#{ev}` interpolation.
+
+effect Logger {
+  log(level: String, msg: String): Unit
+}
+
+#[derive(Show, Eq)]
+type Event
+  = Login(String)
+  | Logout(String)
+  | Error(String)
+
+fn process(ev: Event): Unit / Logger = match ev {
+  Login(u) -> Logger.log("INFO", "user login: #{u}")
+  Logout(u) -> Logger.log("INFO", "user logout: #{u}")
+  Error(m) -> Logger.log("ERROR", m)
+}
+
+fn main(): Int / Stdout {
+  let events = [
+    Login("alice"),
+    Login("bob"),
+    Logout("alice"),
+    Error("connection lost"),
+    Logout("bob")
+  ]
+  print("=== events ===")
+  each(events, ev => print("#{ev}"))
+  print("")
+  print("=== log ===")
+  handle {
+    each(events, process)
+  } with Logger {
+    log(level, msg, resume) -> {
+      print("[#{level}] #{msg}")
+      resume(())
+    }
+  }
+  0
+}

@@ -1,0 +1,4 @@
+import cc
+
+## B.
+pub fn fb(): Int = cc.fc()

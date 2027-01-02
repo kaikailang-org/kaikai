@@ -1,0 +1,203 @@
+# compiler/import_cycles.kai — the groups of modules that import each other.
+
+import compiler.util
+import compiler.scc
+import compiler.ast_decl
+import compiler.modules_segments
+import compiler.module_table
+import compiler.driver_front
+import compiler.infer_index
+
+## The homes of each set of modules that import one another, members and sets ordered by file path so the answer does not depend on the order imports were discovered in.
+pub(pkg) fn import_cycles(rs: ResolveState, mods: [ModuleEntry]): [[String]] {
+  let edges = rs.rev_edges
+  let files = dedup_sorted(
+    sort(
+      flat_map(
+        edges,
+        e => match e {
+          IE(a, b) -> [a, b]
+        }
+      )
+    ),
+    []
+  )
+  let at = foldl(
+    enumerate(files),
+    idx_empty(),
+    (acc, f) => idx_prepend(acc, f.snd, (f.snd, f.fst))
+  )
+  let ix = (p: String) => map(find(idx_chain(at, p), x => x.fst == p), .snd) ?? (-1)
+  let es = map(
+    edges,
+    e => match e {
+      IE(a, b) -> (ix(a), ix(b))
+    }
+  )
+  let groups = scc_groups(list.length(files), es)
+  let homes = homes_by_file(mods)
+  map(groups, g => map(sort(map(g, i => nth_string(files, i))), p => home_of_file(homes, p)))
+}
+
+# Prepended last to first, so the first module of a file answers for it.
+fn homes_by_file(mods: [ModuleEntry]): NameIndex[(String, String)] = foldl(
+  list.reverse(mods),
+  idx_empty(),
+  (acc, m) => match m {
+    ME(home, _, origin, _, _) -> idx_prepend(acc, origin, (origin, home))
+  }
+)
+
+fn home_of_file(homes: NameIndex[(String, String)], path: String): String =
+  map(find(idx_chain(homes, path), h => h.fst == path), .snd) ?? ""
+
+fn nth_string(xs: [String], i: Int): String = match xs {
+  [] -> ""
+  [x, ...rest] -> if i == 0 { x } else { nth_string(rest, i - 1) }
+}
+
+fn dedup_sorted(xs: [String], acc: [String]): [String] = match xs {
+  [] -> list.reverse(acc)
+  [x, ...rest] -> match acc {
+    [last, ..._] if last == x -> dedup_sorted(rest, acc)
+    _ -> dedup_sorted(rest, [x, ...acc])
+  }
+}
+
+fn names_with(set: NameIndex[String], names: [String]): NameIndex[String] =
+  foldl(names, set, (acc, n) => idx_prepend(acc, n, n))
+
+fn names_hold(set: NameIndex[String], n: String): Bool = list_has(idx_chain(set, n), n)
+
+type Chunk = Chunk(String, [Decl])
+
+## The stream with the members of each import cycle made contiguous, in group order, at the place of the cycle's last member; a module that imports a cycle and sat among its members moves after them.
+pub(pkg) fn cycles_reorder(
+  rs: ResolveState,
+  mods: [ModuleEntry],
+  groups: [[String]],
+  segs: [ImportSeg],
+  decls: [Decl]
+): ([ImportSeg], [Decl]) {
+  let chunks = chunks_of(segs, decls, [])
+  let homes = map(
+    chunks,
+    c => match c {
+      Chunk(h, _) -> h
+    }
+  )
+  let deps = home_deps(rs, mods, homes)
+  let by_home = foldl(deps, idx_empty(), (acc, d) => idx_prepend(acc, d.fst, d))
+  let out = order_chunks(chunks, chunks, groups, by_home, idx_empty(), [], [])
+  (
+    map(
+      out,
+      c => match c {
+        Chunk(h, ds) -> ISeg(h, list.length(ds))
+      }
+    ),
+    flat_map(
+      out,
+      c => match c {
+        Chunk(_, ds) -> ds
+      }
+    )
+  )
+}
+
+fn chunks_of(segs: [ImportSeg], decls: [Decl], acc: [Chunk]): [Chunk] = match segs {
+  [] -> list.reverse(acc)
+  [ISeg(h, n), ...rest] -> chunks_of(rest, drop(decls, n), [Chunk(h, take(decls, n)), ...acc])
+}
+
+fn home_deps(rs: ResolveState, mods: [ModuleEntry], homes: [String]): [(String, String)] {
+  let of_file = homes_by_file(mods)
+  let known = names_with(idx_empty(), homes)
+  flat_map(
+    rs.rev_edges,
+    e => match e {
+      IE(a, b) -> {
+        let ha = home_of_file(of_file, a)
+        let hb = home_of_file(of_file, b)
+        if ha != hb and names_hold(known, ha) and names_hold(known, hb) { [(ha, hb)] } else { [] }
+      }
+    }
+  )
+}
+
+fn chunk_home(c: Chunk): String = match c {
+  Chunk(h, _) -> h
+}
+
+fn group_of(groups: [[String]], h: String): [String] = match groups {
+  [] -> []
+  [g, ...rest] -> if list_has(g, h) { g } else { group_of(rest, h) }
+}
+
+fn ready(
+  deps: NameIndex[(String, String)],
+  emitted: NameIndex[String],
+  h: String
+): Bool = all(idx_chain(deps, h), d => d.fst != h or names_hold(emitted, d.snd))
+
+fn order_chunks(
+  all_chunks: [Chunk],
+  items: [Chunk],
+  groups: [[String]],
+  deps: NameIndex[(String, String)],
+  emitted: NameIndex[String],
+  postponed: [Chunk],
+  out: [Chunk]
+): [Chunk] = match items {
+  [] -> list.reverse(out) ++ postponed
+  [c, ...rest] -> {
+    let h = chunk_home(c)
+    let g = group_of(groups, h)
+    if list_is_empty(g) {
+      if ready(deps, emitted, h) {
+        let step = release(deps, names_with(emitted, [h]), postponed, [c, ...out], [])
+        order_chunks(all_chunks, rest, groups, deps, step.emitted, step.postponed, step.out)
+      } else {
+        order_chunks(all_chunks, rest, groups, deps, emitted, postponed ++ [c], out)
+      }
+    } else if any(rest, r => list_has(g, chunk_home(r))) {
+      order_chunks(all_chunks, rest, groups, deps, emitted, postponed, out)
+    } else {
+      let members = filter_map_chunks(all_chunks, g)
+      let step = release(
+        deps,
+        names_with(emitted, g),
+        postponed,
+        list.reverse(members) ++ out,
+        []
+      )
+      order_chunks(all_chunks, rest, groups, deps, step.emitted, step.postponed, step.out)
+    }
+  }
+}
+
+type Released = { emitted: NameIndex[String], postponed: [Chunk], out: [Chunk] }
+
+fn release(
+  deps: NameIndex[(String, String)],
+  emitted: NameIndex[String],
+  waiting: [Chunk],
+  out: [Chunk],
+  keep: [Chunk]
+): Released = match waiting {
+  [] -> Released { emitted, postponed: list.reverse(keep), out }
+  [c, ...rest] -> if ready(deps, emitted, chunk_home(c)) {
+    release(
+      deps,
+      names_with(emitted, [chunk_home(c)]),
+      list.reverse(keep) ++ rest,
+      [c, ...out],
+      []
+    )
+  } else {
+    release(deps, emitted, rest, out, [c, ...keep])
+  }
+}
+
+fn filter_map_chunks(chunks: [Chunk], g: [String]): [Chunk] =
+  flat_map(g, h => filter(chunks, c => chunk_home(c) == h))

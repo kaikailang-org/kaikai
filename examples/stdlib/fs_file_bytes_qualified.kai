@@ -1,0 +1,17 @@
+# The module-qualified `file.read_bytes` must call the `fs.file` wrapper, not the
+# Stdin prelude builtin `read_bytes(n)` of the same name, on both backends. A
+# missing path returns `Err(_)`; the test prints `err` and exits 0.
+
+import fs.file
+
+fn main(): Int / Stdout + File =
+  match file.read_bytes("/tmp/kai_issue524_definitely_not_present.bin") {
+    Ok(_) -> {
+      print("unexpected ok")
+      1
+    }
+    Err(_) -> {
+      print("err")
+      0
+    }
+  }

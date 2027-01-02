@@ -1,0 +1,18 @@
+# A `var` declared inside an `if` arm is local to the arm's block; the outer
+# function's effect row is unchanged.
+
+fn run(b: Bool): Int {
+  if b {
+    var inner := 100
+    inner.set(inner.get() + 1)
+    inner.get()
+  } else {
+    -1
+  }
+}
+
+fn main(): Int {
+  assert run(true) == 101
+  assert run(false) == -1
+  0
+}

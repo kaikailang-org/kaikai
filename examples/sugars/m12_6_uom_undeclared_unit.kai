@@ -1,0 +1,19 @@
+# A unit symbol must be introduced by `unit <Name>` before it appears in a
+# dimensioned type `Real<u>`, `Int<u>` or `Decimal<u>`, or in a literal. Using
+# `USD` without `unit USD` is an unknown-unit error.
+#
+# Every use is reported, not only the first: the signature of `id_money` and the
+# literal in `main`.
+#
+# The .err.expected golden pins both uses by line number, so this header keeps
+# its line count: adding or removing a line above the code moves them and fails
+# the fixture.
+
+# NOTE: no `unit USD` declaration. The references below should error.
+
+fn id_money(m: Real<USD>): Real<USD> = m
+
+fn main(): Unit / Stdout {
+  let m = id_money(50.0<USD>)
+  Stdout.print("paid=#{show(m)}")
+}

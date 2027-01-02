@@ -1,0 +1,17 @@
+# Unannotated and annotated (`var typed_counter: Int := 0`) `var` cells both work
+# with `get` / `set`.
+
+fn main(): Int {
+  var counter := 0
+  counter.set(3)
+  let counter_value = counter.get()
+  assert counter_value == 3
+  let typed_total = {
+    var typed_counter: Int := 0
+    typed_counter.set(counter_value + 4)
+    typed_counter.get()
+  }
+  assert typed_total == 7
+  assert counter.get() == 3
+  0
+}

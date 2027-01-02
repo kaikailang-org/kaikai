@@ -1,0 +1,16 @@
+# A self-tail-recursive fn with a MIXED param signature: raw scalars (`i`,
+# `n`) plus a BOXED accumulator (`acc: String`), which must stay boxed at
+# every lowering site (signature, TCO param slots, back-edge, call sites,
+# thunk). Both backends must agree.
+fn build(i: Int, n: Int, acc: String): String {
+  if i >= n {
+    acc
+  } else {
+    build(i + 1, n, acc ++ "x")
+  }
+}
+
+fn main(): Int {
+  print(build(0, 5, "go:"))
+  0
+}

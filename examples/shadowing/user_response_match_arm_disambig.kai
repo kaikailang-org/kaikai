@@ -1,0 +1,23 @@
+# Scrutinee-driven disambiguation: the `Ok(s)` arm resolves to `Response.Ok`
+# because the scrutinee's declared type is `Response`, though `Ok` also names the
+# prelude `Result.Ok`. Construction sites use annotation context (`: Response`).
+
+pub type Response = Ok(String) | Created(Int) | NotFound
+
+fn classify(r: Response): String = match r {
+  Ok(s) -> "ok: " ++ s
+  Created(n) -> "created id=" ++ "#{n}"
+  NotFound -> "404"
+}
+
+fn ok_resp(s: String): Response = Ok(s)
+
+fn created_resp(n: Int): Response = Created(n)
+
+fn not_found(): Response = NotFound
+
+fn main(): Unit / Stdout {
+  println(classify(ok_resp("hello")))
+  println(classify(created_resp(42)))
+  println(classify(not_found()))
+}

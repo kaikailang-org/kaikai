@@ -1,0 +1,35 @@
+# A block-`let` bound to a `match` inside a match arm, read once in a
+# consuming slot. It is not a pattern binder, but it must be in the
+# move-at-last-use set: the read transfers the ref, else one value leaks per
+# iteration.
+
+fn strip(key: String): Option[String] {
+  let kn = string.length(key)
+  if kn <= 3 { None } else { Some(string_slice(key, 3, kn - 3)) }
+}
+
+fn walk(es: [Int], acc: [String]): [String] {
+  match es {
+    [] -> acc
+    [_x, ...rest] -> {
+      let vis = match strip("Foo::Bar") {
+        Some(b) -> b
+        None -> "zz"
+      }
+      walk(rest, [vis, ...acc])
+    }
+  }
+}
+
+fn mk(i: Int, acc: [Int]): [Int] {
+  if i == 0 { acc } else { mk(i - 1, [i, ...acc]) }
+}
+
+fn outer(i: Int, es: [Int], n: Int): Int {
+  if i == 0 { n } else { outer(i - 1, es, n + list.length(walk(es, []))) }
+}
+
+fn main(): Unit / Stdout {
+  let es = mk(20, [])
+  Stdout.print("n=#{outer(50, es, 0)}")
+}

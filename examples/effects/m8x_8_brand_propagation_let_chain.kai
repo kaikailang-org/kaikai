@@ -1,0 +1,22 @@
+# Brand attribution propagates through let-chains. The fiber `f1` is spawned in
+# `n1`'s scope; the chained `let f2 = f1; let f3 = f2` does not strip the brand.
+# When the chained binding reaches `n2.await(...)`, the brand-mismatch check
+# fires — a return-type or sum-payload walk cannot see this breach, because the
+# let-chain hides the carrier.
+
+import spawn
+
+fn task(): Int = 7
+
+fn main(): Int / Console + Spawn {
+  let r = nursery { n1 ->
+    let f1 = n1.spawn(task)
+    let f2 = f1
+    let f3 = f2
+    nursery { n2 ->
+      n2.await(f3)
+    }
+  }
+  Stdout.print("#{r}")
+  0
+}

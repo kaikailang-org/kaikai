@@ -1,0 +1,15 @@
+fn swap
+  (String, String)  Pair@tuple
+fn second
+  (String, String)  Pair@tuple
+fn total
+  (Int, Int, Int)  Triple@tuple
+fn joined
+  Pair  Pair@tycon_ids_tuple_homonym
+fn units
+  Triple  Triple@tycon_ids_tuple_homonym
+fn main
+  (String, String)  Pair@tuple
+  (Int, Int, Int)  Triple@tuple
+  Pair  Pair@tycon_ids_tuple_homonym
+  Triple  Triple@tycon_ids_tuple_homonym

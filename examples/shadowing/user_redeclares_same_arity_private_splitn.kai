@@ -1,0 +1,25 @@
+# A user type named `SplitN` compiles beside the imported `crypto.hash` and
+# matches on its own variants.
+
+type SplitN
+  = LocalA
+  | LocalB
+
+import crypto.hash.{sha256}
+
+fn classify(x: SplitN): Int = match x {
+  LocalA -> 1
+  LocalB -> 2
+}
+
+fn main(): Unit / Stdout {
+  # Exercise the user-side type.
+  let user_n = classify(LocalA) + classify(LocalB)
+  # Exercise the stdlib side: the first byte of sha256([]) is 0xe3 = 227.
+  let digest = sha256([])
+  let head = match digest {
+    [] -> 0
+    [b, ..._] -> b
+  }
+  println("user=#{user_n} sha256_head=#{head}")
+}

@@ -1,0 +1,14 @@
+# Closed effect alias `Io`. The user declares the alias in source; the compiler
+# does not synthesise it. After resolve, every `/ Io` in a row is rewritten to
+# the component set, so `main()` calling `Stdout.print(...)` is legal under
+# `/ Io`.
+#
+# This file keeps the alias narrow (Console + Stdin) so the binary
+# only links the two corresponding default handlers.
+
+type Io = Console + Stdin
+
+fn main(): Int / Io {
+  Stdout.print("hello via alias")
+  0
+}

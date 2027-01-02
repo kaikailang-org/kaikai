@@ -1,0 +1,33 @@
+# The cooperative scheduler interleaves yielding fibers.
+#
+# Two spawned fibers each print three marks (A0/A1/A2 and B0/B1/B2) with a
+# `spawn.yield()` between each print. Every `yield` rotates the run queue, so
+# the expected output is `A0 B0 A1 B1 A2 B2`, where a synchronous `spawn` would
+# print `A0 A1 A2 B0 B1 B2`. The rotation holds on one scheduler thread only —
+# the sibling `.env` pins KAI_THREADS=1, and every corpus harness runs it at the
+# pin.
+
+import spawn
+
+fn worker_a(): Unit / Spawn + Console {
+  Stdout.print("A0")
+  spawn.yield()
+  Stdout.print("A1")
+  spawn.yield()
+  Stdout.print("A2")
+}
+
+fn worker_b(): Unit / Spawn + Console {
+  Stdout.print("B0")
+  spawn.yield()
+  Stdout.print("B1")
+  spawn.yield()
+  Stdout.print("B2")
+}
+
+fn main(): Unit / Console + Spawn {
+  let fa = spawn.spawn(worker_a)
+  let fb = spawn.spawn(worker_b)
+  spawn.await(fa)
+  spawn.await(fb)
+}

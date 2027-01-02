@@ -1,0 +1,51 @@
+# `bump` consumes [h, ...t] and rebuilds a same-length list: the uniquely
+# owned cons cells are reused in place, and every `h + 1` falls inside the
+# small-int cache, so the passes allocate neither cons cells nor Ints.
+#
+# The fixture asserts only the functional result. N stays at 10_000 because
+# `bump` is intentionally NON-tail recursive and a 1M list would overflow
+# the C call stack.
+
+# Build [0, 1, ..., n-1] tail-recursively (acc reversed; order is
+# irrelevant to the reuse measurement).
+fn build(n: Int, acc: [Int]): [Int] {
+  if n == 0 {
+    acc
+  } else {
+    build(n - 1, [n - 1, ...acc])
+  }
+}
+
+# Canonical reuse-in-place shape: consume [h,...t], rebuild same shape.
+fn bump(xs: [Int]): [Int] = match xs {
+  [] -> []
+  [h, ...t] -> [h + 1, ...bump(t)]
+}
+
+# Thread the list linearly through `passes` bump rounds so it stays
+# uniquely owned and reuse-in-place fires every round.
+fn run(xs: [Int], passes: Int): [Int] {
+  if passes == 0 {
+    xs
+  } else {
+    run(bump(xs), passes - 1)
+  }
+}
+
+# Consume the final list exactly once so every cons cell is freed,
+# carrying the head value (small, in-cache) through to the result.
+fn drain(xs: [Int], seen: Int): Int = match xs {
+  [] -> seen
+  [h, ...t] -> {
+    let head = if seen == -1 { h } else { seen }
+    drain(t, head)
+  }
+}
+
+fn main(): Int / Console {
+  # head starts at 0, bumped 50 times -> 50.
+  let xs = run(build(10000, []), 50)
+  let h = drain(xs, -1)
+  print("#{h}")
+  0
+}

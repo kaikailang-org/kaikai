@@ -1,0 +1,16 @@
+# Non-tail recursive raw-scalar call: `fib` has a raw `Int` param and return
+# and combines two non-tail call results with `+`. The call result lands in a
+# raw register, args pass raw and the raw `if`-join carries the `i64` to the
+# raw `ret`. The harness compares only stdout and exit against C-direct,
+# guarding the raw call ABI, not the absence of boxing. Raw results carry no
+# refcount, so perceus skips them.
+fn fib(n: Int): Int =
+  if n < 2 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+
+fn main(): Unit / Stdout {
+  Stdout.print("#{fib(20)}")
+}

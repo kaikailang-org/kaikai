@@ -1,0 +1,23 @@
+# `handle { ... } with Io` handles only `Io`; the body also calls
+# `Log.trace`, so `Log` surfaces in the enclosing row and `main : Int`
+# (pure) is rejected.
+
+effect Io {
+  print_io(s: String): Unit
+}
+
+effect Log {
+  trace(s: String): Unit
+}
+
+fn main(): Int {
+  let r = handle {
+    Io.print_io("a")
+    Log.trace("b")
+    0
+  } with Io {
+    print_io(s, resume) -> resume(())
+    return(x) -> x
+  }
+  r
+}

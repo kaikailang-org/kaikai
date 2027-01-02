@@ -1,0 +1,4 @@
+error: type mismatch in function call
+slice_bound_error_once.kai:6:29
+error: type mismatch in function call
+slice_bound_error_once.kai:7:32

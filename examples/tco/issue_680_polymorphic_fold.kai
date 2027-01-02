@@ -1,0 +1,46 @@
+# Polymorphic recursive fold whose self tail call passes a
+# closure-typed parameter through. The call must still classify as
+# linear after perceus wraps the callee in a dup, or `initial` is
+# double-decref'd. Depths up to 64 run past the third TCO iteration,
+# where that shows.
+
+type S = { v: Int }
+
+type Ev = Plus | Minus | Reset
+
+fn step(s: S, e: Ev): S = match e {
+  Plus -> S { v: s.v + 1 }
+  Minus -> S { v: s.v - 1 }
+  Reset -> S { v: 0 }
+}
+
+fn fold_events[s, ev, e](
+  initial: s,
+  events: [ev],
+  f: (s, ev) -> s / e
+): s / e = match events {
+  [] -> initial
+  [ev1] -> f(initial, ev1)
+  [ev1, ...rest] -> fold_events(f(initial, ev1), rest, f)
+}
+
+# Build an N-element list of `Plus` events so `fold` should return
+# the input length unchanged.
+fn make_pluses(n: Int, acc: [Ev]): [Ev] =
+  if n <= 0 { acc } else { make_pluses(n - 1, [Plus, ...acc]) }
+
+fn run(n: Int): Int {
+  let s0 = S { v: 0 }
+  let s1 = fold_events(s0, make_pluses(n, []), step)
+  s1.v
+}
+
+fn main(): Unit / Console {
+  print("#{run(1)}")
+  print("#{run(2)}")
+  print("#{run(3)}")
+  print("#{run(4)}")
+  print("#{run(8)}")
+  print("#{run(16)}")
+  print("#{run(64)}")
+}

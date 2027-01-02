@@ -1,0 +1,20 @@
+# Spawned thunk uses Console; the effect propagates through spawn.spawn's open
+# row variable `e`. `spawn.await` parks main on the worker's awaiter chain and
+# the dispatcher swaps to it, so the worker's `Stdout.print` runs between
+# "before spawn" and "after await".
+
+import spawn
+
+fn worker(): Int / Console {
+  Stdout.print("inside fiber")
+  7
+}
+
+fn main(): Int / Console + Spawn {
+  Stdout.print("before spawn")
+  let fib = spawn.spawn(worker)
+  let v = spawn.await(fib)
+  Stdout.print("#{v}")
+  Stdout.print("after await")
+  0
+}

@@ -1,0 +1,16 @@
+# Handler clauses are `op(args, resume) -> body` (docs/effects.md): a
+# clause for `print_io` that omits `resume` must be rejected.
+
+effect Io {
+  print_io(s: String): Unit
+}
+
+fn main(): Int {
+  handle {
+    Io.print_io("a")
+    0
+  } with Io {
+    print_io(s) -> 0
+    return(x) -> x
+  }
+}

@@ -1,0 +1,11 @@
+# Qualified record literals compose with the spread form
+# (`T { ...src, x: override }`), nested qualified literals included.
+
+import geom
+
+fn main(): Unit / Console {
+  let p = geom.Point { x: 1.0, y: 2.0 }
+  let q = geom.Point { ...p, x: 10.0 }
+  println("#{q.x}")
+  println("#{q.y}")
+}

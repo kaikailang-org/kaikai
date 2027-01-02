@@ -1,0 +1,37 @@
+# A nested record sub-pattern (`p: { x, y }`) binds `x` and `y` against the
+# inner record, not the outer one. Both backends must agree:
+#   bin/kai run --backend=c      examples/perceus/nested_record_pattern.kai -> 7
+#   bin/kai run --backend=native examples/perceus/nested_record_pattern.kai -> 7
+
+type Point = { x: Int, y: Int }
+
+type Box = { p: Point, label: String }
+
+# Flat destructure — control.
+fn flat(p: Point): Int {
+  let { x, y } = p
+  x + y
+}
+
+# Nested field access — control.
+fn access(b: Box): Int {
+  let pt = b.p
+  pt.x + pt.y
+}
+
+# Nested record sub-pattern.
+fn nested(b: Box): Int {
+  let { p: { x, y }, label: _ } = b
+  x + y
+}
+
+fn main(): Int / Console {
+  let a = flat(Point { x: 3, y: 4 })
+  let b = access(Box { p: Point { x: 3, y: 4 }, label: "z" })
+  let c = nested(Box { p: Point { x: 3, y: 4 }, label: "z" })
+  # All three resolve to 7; print only the nested-pattern result so the
+  # golden pins exactly that path.
+  let _sink = a + b
+  print("#{c}")
+  0
+}

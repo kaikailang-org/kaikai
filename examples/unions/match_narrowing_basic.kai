@@ -1,0 +1,26 @@
+# Type-narrowing pattern over a composed union. `IdentityError` and
+# `AuthError` are pre-declared sums and `QueryErr` is their union.
+# Exercises:
+#   - parser: `PNarrow(name, ty)` accepted in match-arm position;
+#   - typer: `check_narrow_pattern` validates that the scrutinee's
+#     type contains the narrowed component;
+#   - desugar: `expand_narrow_arms` rewrites `PNarrow` into
+#     `PAs + PVariant` arms, so codegen never sees a narrowing pattern.
+
+type IdentityError = AccountNotFound | KycExpired
+
+type AuthError = InsufficientBalance | OverDailyLimit
+
+type QueryErr = IdentityError | AuthError
+
+fn classify(e: QueryErr): String = match e {
+  ie : IdentityError -> "identity"
+  ae : AuthError -> "auth"
+}
+
+fn main(): Int / Stdout {
+  # `IdentityError` and `AuthError` here are the union's own zero-arg ctors.
+  Stdout.print(classify(IdentityError))
+  Stdout.print(classify(AuthError))
+  0
+}

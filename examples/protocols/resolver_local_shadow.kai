@@ -1,0 +1,30 @@
+# A top-level `DFn` may share a name and arity with a registered protocol op.
+# The pre-resolve dispatcher rewrite (`rename_proto_calls_kind`) drops every op
+# entry whose `(name, arity)` matches a local DFn, so the typer's normal name
+# resolution picks the local fn. The post-typer rewrite
+# (`resolve_protocol_calls`) honours the same shadow rule, so the
+# `__pimpl_<P>_<T>_<op>` retarget never overrides the user fn either.
+# Stdlib's `Show.show` stays reachable through a qualified call
+# (`Show.show(x)`); this fixture exercises the bare-call path.
+# `resolver_arity_overload.kai` covers the different-arity case.
+
+# Same name and arity as stdlib `Show.show`. The local fn must win: the output
+# is the compact "[1,2,3]" form, not `Show`'s spaced one.
+fn show(stack: [Int]): String = match stack {
+  [] -> "[]"
+  [h, ...rest] -> "[" ++ show_inner(h, rest) ++ "]"
+}
+
+fn show_inner(h: Int, rest: [Int]): String = match rest {
+  [] -> "#{h}"
+  [n, ...more] -> "#{h}" ++ "," ++ show_inner(n, more)
+}
+
+fn main(): Int / Stdout {
+  # Local fn wins for the [Int] receiver.
+  print(show([1, 2, 3]))
+  # Bare reference still resolves to the local fn (no rewrite).
+  let f = show
+  print(f([4, 5]))
+  0
+}

@@ -1,0 +1,20 @@
+# `handle { body } with Eff { clauses }` with one op clause and a
+# `return(x) -> body` clause. The dedicated gate greps the `--ast` dump.
+
+effect Io {
+  print(s: String): Unit
+}
+
+# The `handle` strips `Io` from the body's row, so `main` stays pure and
+# needs no row.
+fn main(): Int {
+  let r = handle {
+    Io.print("inside")
+    42
+  } with Io {
+    print(s, resume) -> resume(())
+    return(x) -> x
+  }
+  assert r == 42
+  0
+}

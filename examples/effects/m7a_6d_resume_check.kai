@@ -1,0 +1,21 @@
+# `resume(v)` is one-shot: a clause that calls it twice aborts with the runtime
+# diagnostic. This file exercises the one-shot OK path.
+
+effect Counter {
+  tick(): Unit
+  get(): Int
+}
+
+fn main(): Int {
+  let r = handle {
+    Counter.tick()
+    Counter.tick()
+    Counter.get()
+  } with Counter {
+    tick(resume) -> resume(())
+    get(resume) -> resume(7)
+    return(x) -> x
+  }
+  assert r == 7
+  0
+}

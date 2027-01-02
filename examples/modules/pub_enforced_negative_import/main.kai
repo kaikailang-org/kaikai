@@ -1,0 +1,6 @@
+import lib
+
+fn main(): Unit / Console {
+  print("#{lib_public()}")
+  print("#{lib_private()}")
+}

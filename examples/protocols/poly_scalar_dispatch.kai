@@ -1,0 +1,31 @@
+# fixture: test
+# Builtin scalar impls are reached boxed through the impl table: `==` inside
+# `assert` lowers to the runtime `kai_op_eq`, which recurses into an `Option`
+# payload by looking `Eq_Int_eq` up there and calling it with boxed arguments.
+# Each unboxed builtin impl therefore needs a boxed shim
+# (`kai_<csym>__boxed`) registered in the table.
+
+fn main(): Int = 0
+
+test "Option[Int] eq through impl-table dispatch" {
+  assert head([1, 2, 3]) == Some(1)
+  assert head([42]) == Some(42)
+  assert head([1, 2, 3]) != Some(9)
+}
+
+test "Option[Bool] / Option[Real] / Option[Char] eq dispatch" {
+  assert head([true, false]) == Some(true)
+  assert head([1.5, 2.5]) == Some(1.5)
+  assert head(['a', 'b']) == Some('a')
+  assert head([false]) != Some(true)
+}
+
+test "nested Option[List[Int]] eq dispatch (two payload levels)" {
+  assert tail([1, 2, 3]) == Some([2, 3])
+  assert tail([42]) == Some([])
+}
+
+test "List[scalar] eq through impl-table dispatch" {
+  assert nth([10, 20, 30], 0) == Some(10)
+  assert nth([10, 20, 30], 3) == None
+}

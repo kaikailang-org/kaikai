@@ -1,0 +1,32 @@
+# Features exercised together:
+# - A handler clause body containing a `match` on a `#derive(Show)` sum type
+#   with payload variants.
+# - `#{ev}` interpolation in a wildcard arm, where `ev` is the clause's own
+#   parameter, not a top-level decl.
+# - A handler for a user-declared effect (`Audit`).
+
+#[derive(Show, Eq)]
+type Event
+  = Login(String)
+  | Logout(String)
+  | Error(String)
+
+effect Audit {
+  record(ev: Event): Unit
+}
+
+fn main(): Int / Stdout {
+  handle {
+    Audit.record(Login("alice"))
+    Audit.record(Error("connection lost"))
+  } with Audit {
+    record(ev, resume) -> {
+      match ev {
+        Login(u) -> print("[audit] login: #{u}")
+        _ -> print("[audit] #{ev}")
+      }
+      resume(())
+    }
+  }
+  0
+}

@@ -1,0 +1,14 @@
+# `:=` only writes a State cell. A Reader binding has no `set` op: the parser
+# desugars `env := v` to `env.set(v)` and the inferencer reports the missing
+# `Reader.set`.
+
+fn main(): Int {
+  let r = handle {
+    env := 0
+    env
+  } with Reader[Int](42) as env {
+    ask(resume) -> resume(state)
+    return(x) -> x
+  }
+  r
+}

@@ -1,0 +1,9 @@
+# Negative fixture (type system): `type A = B` and `type B = A` form a
+# cycle. The resolver must reject it, not loop or stack-overflow. The
+# diagnostic calls it a cyclic effect alias.
+
+type A = B
+
+type B = A
+
+fn main(): Int = 0

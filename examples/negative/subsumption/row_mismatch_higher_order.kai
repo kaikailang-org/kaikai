@@ -1,0 +1,22 @@
+# Negative: a `/ Fail` function passed where a `/ Io` one is expected is
+# rejected.
+
+effect Io {
+  print(s: String): Unit
+}
+
+effect Fail {
+  fail(msg: String): Int
+}
+
+fn fails(x: Int): Int / Fail {
+  x
+}
+
+fn use_io(f: (Int) -> Int / Io): Int {
+  42
+}
+
+fn main(): Int {
+  use_io(fails)
+}

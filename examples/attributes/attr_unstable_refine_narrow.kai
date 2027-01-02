@@ -1,0 +1,18 @@
+# `#[unstable]` must be transparent to refinement narrowing: on the refine
+# alias (`Pos`) and on the consuming fn (`classify`).
+
+#[unstable]
+pub type Pos = Int where self > 0
+
+#[unstable]
+pub fn classify(n: Int): Int {
+  match n {
+    p : Pos -> p
+    _ -> 0
+  }
+}
+
+fn main(): Unit / Console {
+  print("#{classify(7)}")
+  print("#{classify(-3)}")
+}

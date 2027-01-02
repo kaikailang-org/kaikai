@@ -1,0 +1,7 @@
+# Negative: `use NoSuchEffect` references an effect that is not
+# declared anywhere in scope. The desugar pass errors before any
+# rewrite happens.
+
+use NoSuchEffect
+
+fn main(): Int = 0

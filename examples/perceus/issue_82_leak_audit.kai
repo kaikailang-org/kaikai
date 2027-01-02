@@ -1,0 +1,53 @@
+# Perceus leak audit. Each block exercises one RC discipline; a regression
+# shows up as a UAF under ASAN or a stdout diff against the golden.
+#
+# 1. A match scrutinee no arm binds is decref'd at match exit.
+# 2. A fresh boxed `if` condition is decref'd after the truthiness probe.
+# 3. Test-phase reads of variant slots borrow (no incref).
+# 4. The mailbox helpers consume their KaiValue * params.
+
+import actor
+
+fn make_bool(): Bool = true
+
+type Pair = MkPair(Int, Int)
+
+fn matched_pair(p: Pair): String = match p {
+  MkPair(0, _) -> "zero-left"
+  MkPair(_, 0) -> "zero-right"
+  _ -> "non-zero"
+}
+
+fn classify_word(s: String): String = match s {
+  "hello" -> "greeting"
+  "world" -> "place"
+  _ -> "other"
+}
+
+fn main(): Int / Console {
+  # 1: match scrutinee — fresh String fed into a non-PBind match.
+  print(classify_word("hello"))
+  print(classify_word("world"))
+  print(classify_word("nope"))
+
+  # 2: kai_op_truthy on fresh — boxed cond per branch.
+  if make_bool() { print("truthy-branch") } else { print("false-branch") }
+  if not make_bool() { print("unreached") } else { print("not-truthy-branch") }
+
+  # 3: variant test-phase reads — literal-slot arms so the test path
+  # runs.
+  print(matched_pair(MkPair(0, 1)))
+  print(matched_pair(MkPair(1, 0)))
+  print(matched_pair(MkPair(2, 3)))
+
+  # 4: prelude mailbox helpers — send / recv with fresh
+  # message and pid. with_mailbox installs the Actor[String]
+  # handler on this fiber, allocates the mailbox via
+  # `mailbox_alloc`, and routes through `mailbox_send` / `_recv`
+  # / `_free` on exit.
+  with_mailbox {
+    Actor.send(Actor.self(), "ping")
+    print(Actor.receive())
+    0
+  }
+}

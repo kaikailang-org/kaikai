@@ -1,0 +1,8 @@
+# Negative fixture: declaring the same type name twice in one module is
+# rejected at the second decl.
+
+type Foo = A | B
+
+type Foo = C | D
+
+fn main(): Int = 0

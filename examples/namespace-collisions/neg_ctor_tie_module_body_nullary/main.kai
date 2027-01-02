@@ -1,0 +1,3 @@
+import mod_user
+
+fn main(): Unit / Stdout = Stdout.print("#{mod_user.build()}")

@@ -1,0 +1,19 @@
+# Generalised `uniq[T:Eq]` over a user type whose own `Eq` is polymorphic. The
+# free-fn witness collapse for `uniq` at `Wrapper[Int]` must run before the
+# polymorphic-impl validator, or the nested `eq(Wrapper) -> eq(inner)` chain is
+# rejected or panics. The duplicate `Wrapper { inner: 1 }` is dropped.
+type Wrapper[t] = { inner: t }
+
+impl[t: Eq] Eq for Wrapper[t] {
+  fn eq(a: Wrapper[t], b: Wrapper[t]): Bool = eq(a.inner, b.inner)
+}
+
+fn main() {
+  let xs = [Wrapper { inner: 1 }, Wrapper { inner: 2 }, Wrapper { inner: 1 }]
+  let u = uniq(xs)
+  println("len = #{length(u)}")
+  match u {
+    [a, b] -> println("kept = #{a.inner}, #{b.inner}")
+    _ -> println("unexpected shape")
+  }
+}

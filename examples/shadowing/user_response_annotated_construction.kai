@@ -1,0 +1,20 @@
+# Annotation-driven ctor disambiguation: `let r: Response = Ok("x")` picks
+# `Response.Ok` because the annotation narrows the bare `Ok` callee to the user
+# variant. The same path covers `let r: Response = NotFound`.
+
+pub type Response = Ok(String) | NotFound | ServerError(String)
+
+fn render(r: Response): String = match r {
+  Ok(s) -> "ok " ++ s
+  NotFound -> "404"
+  ServerError(s) -> "500 " ++ s
+}
+
+fn main(): Unit / Stdout {
+  let r1: Response = Ok("first")
+  let r2: Response = NotFound
+  let r3: Response = ServerError("boom")
+  println(render(r1))
+  println(render(r2))
+  println(render(r3))
+}

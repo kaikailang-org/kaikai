@@ -1,0 +1,17 @@
+# `#{x}` interpolation on a `Real<u>` runs the parametric
+# `impl[u: Measure] Show for Real<u>`, specialised per concrete unit.
+# `unit_name(x)` also works as a standalone reflection helper (last two prints).
+
+unit USD
+
+unit EUR
+
+fn main(): Int {
+  let a: Real<USD> = 100.0<USD>
+  let b: Real<EUR> = 50.5<EUR>
+  print("a = #{a}")
+  print("b = #{b}")
+  print(unit_name(a))
+  print(unit_name(b))
+  0
+}

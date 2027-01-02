@@ -1,0 +1,12 @@
+# stdlib `while` through the double-trailing-lambda sugar, with a `var` counter:
+# the predicate runs first and the body only when it returns `true`.
+
+import loop
+
+fn main(): Unit / Console {
+  var cap := 3
+  while { cap > 0 } {
+    print("#{cap}")
+    cap := cap - 1
+  }
+}

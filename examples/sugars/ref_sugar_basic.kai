@@ -1,0 +1,11 @@
+# A `Ref[T]` receiver supports the same `:=` / `@` sugar as `var`.
+# `let c = Mutable.ref_make(0)` binds a `Ref[Int]`; `@c` reads via
+# `Mutable.ref_get(c)` and `c := v` writes via `Mutable.ref_set(c, v)`.
+# `Mutable` rides on the function row, as with `a[i] := v` for arrays.
+
+fn main(): Unit / Mutable + Console {
+  let c = Mutable.ref_make(0)
+  print("#{@c}")
+  c := 42
+  print("#{@c}")
+}

@@ -1,0 +1,38 @@
+# A list pattern as a SUB-PATTERN of a variant slot (`Some([x, y])`,
+# `Ok([h, ...t])`) is discriminating: it must test the length and bind head/tail,
+# even under a constructor the tag switch already matched. Each probe's expected
+# value differs from the wrong-branch / unbound outcome.
+
+# Exact-length list slot: Some([x, y]) demands exactly two elements.
+fn pair_sum(o: Option[[Int]]): Int = match o {
+  Some([x, y]) -> x + y
+  _ -> -1
+}
+
+# Rest-binder list slot: Some([x, ...rest]) demands at least one.
+fn head_and_count(o: Option[[Int]]): Int = match o {
+  Some([x, ...rest]) -> x + list.length(rest)
+  _ -> -1
+}
+
+# A list slot with a NESTED VARIANT head (`Some([Some(x), ..._]])`): the slot
+# list's first cell is a variant the list machinery already tests + binds —
+# exercising the reused `lm_emit_head` recursion from a variant slot.
+fn first_inner(o: Option[[Option[Int]]]): Int = match o {
+  Some([Some(x), ..._]) -> x
+  _ -> -1
+}
+
+fn main(): Unit / Stdout {
+  # exact length: [10,20] -> 30; [10,20,30] is length 3 -> -1; None -> -1
+  Stdout.print("#{pair_sum(Some([10, 20]))}")
+  Stdout.print("#{pair_sum(Some([10, 20, 30]))}")
+  Stdout.print("#{pair_sum(None)}")
+  # rest-binder: [5,6,7] -> 5 + 2 = 7; [9] -> 9 + 0 = 9; None -> -1
+  Stdout.print("#{head_and_count(Some([5, 6, 7]))}")
+  Stdout.print("#{head_and_count(Some([9]))}")
+  Stdout.print("#{head_and_count(None)}")
+  # variant head in slot list: [Some(7), None] -> 7; [None] misses Some -> -1
+  Stdout.print("#{first_inner(Some([Some(7), None]))}")
+  Stdout.print("#{first_inner(Some([None]))}")
+}

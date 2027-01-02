@@ -1,0 +1,51 @@
+# Linear-time string builders: to_upper, to_lower, repeat, join, replace,
+# pad_left, pad_right, index_of. They must stay linear and byte-identical over
+# ASCII, multibyte UTF-8, empty and large inputs.
+
+fn ioff(s: String, n: String): String = match string.index_of(s, n) {
+  Some(v) -> "#{v}"
+  None -> "none"
+}
+
+fn main(): Unit / Console {
+  # to_upper / to_lower — ASCII fold, empty
+  print(string.to_upper("hi 1! abcXYZ"))
+  print(string.to_lower("HI 1! ABCxyz"))
+  print(string.to_upper(""))
+
+  # repeat — zero, many, multibyte, negative
+  print(string.repeat("ab", 0))
+  print(string.repeat("ab", 3))
+  print(string.repeat("á", 3))
+  print(string.repeat("z", -5))
+
+  # join — empty list, singleton, multi, empty sep, multibyte sep
+  print(string.join([], ","))
+  print(string.join(["a"], ","))
+  print(string.join(["a", "b", "c"], ", "))
+  print(string.join(["x", "y"], ""))
+  print(string.join(["a", "b", "c"], "·"))
+
+  # replace — multi-hit, grow, into-empty
+  print(string.replace("hello world", "o", "0"))
+  print(string.replace("aaa", "a", "bb"))
+  print(string.replace("a,b,c", ",", ""))
+
+  # pad_left / pad_right — short, longer
+  print(string.pad_left("42", 6, '0'))
+  print(string.pad_right("42", 6, '0'))
+  print(string.pad_left("hello", 3, ' '))
+
+  # index_of — hit, miss, empty needle, at end, multibyte
+  print(ioff("hello world", "world"))
+  print(ioff("hello", "z"))
+  print(ioff("hello", ""))
+  print(ioff("abcabc", "bca"))
+  print(ioff("áéíóú", "í"))
+
+  # Large input: quadratic builders run out of memory here.
+  let big = string.repeat("x", 50000)
+  print("#{string.length(string.to_upper(big))}")
+  print(show(string.length(string.replace(big, "x", "yy"))))
+  print(ioff(big ++ "END", "END"))
+}

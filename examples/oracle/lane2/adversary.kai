@@ -1,0 +1,23 @@
+# Independence oracle ADVERSARY: the user protocol op `is_space` collides
+# with the bare `is_space(c)` that `core/string.kai`'s `trim`/`lines` call,
+# and must not capture it: core bodies see core-origin ops only. Differs from
+# benign.kai only by the op name (`is_space` vs `is_spacey`); a leak shows as
+# an asymmetric exit, this one failing core's typecheck.
+
+type Tok = Tok(Int)
+
+protocol Spaceable {
+  is_space(x: Self): Bool
+}
+
+impl Spaceable for Tok {
+  fn is_space(x: Tok): Bool = match x {
+    Tok(n) -> n == 0
+  }
+}
+
+fn main(): Unit / Stdout {
+  println("[" ++ trim("  hi  ") ++ "]")
+  println(show(list.length(lines("a\nb\nc"))))
+  println(if is_space(Tok(0)) { "tok-space" } else { "tok-nospace" })
+}

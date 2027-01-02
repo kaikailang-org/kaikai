@@ -1,0 +1,6 @@
+# `Handle` lowers to the unboxed C scalar `void *` (the native-backend
+# context-pointer representation), so a cross-module def returning it needs
+# external linkage for the cross-`.o` call to link.
+
+## Identity over a native Handle — a cross-module helper returning the unboxed `void *` shape.
+pub fn idh(h: Handle): Handle = h

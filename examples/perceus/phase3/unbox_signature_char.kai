@@ -1,0 +1,19 @@
+# Unboxing fixture — Char dispatch.
+#
+# `is_vowel` is `Char -> Bool`, both ends unboxed. The match scrutinee stays
+# raw and the result feeds straight into the if-print without re-boxing.
+
+fn is_vowel(c: Char): Bool =
+  match c {
+    'a' -> true
+    'e' -> true
+    'i' -> true
+    'o' -> true
+    'u' -> true
+    _ -> false
+  }
+
+fn main() {
+  if is_vowel('a') { print("yes") } else { print("no") }
+  if is_vowel('z') { print("yes") } else { print("no") }
+}

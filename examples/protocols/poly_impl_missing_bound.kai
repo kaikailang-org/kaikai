@@ -1,0 +1,14 @@
+# A polymorphic impl whose body recurses on `T`, instantiated for a type with no
+# `Show` impl, is rejected at compile time at the `show(x)` call site inside the
+# impl body.
+#
+# `impl[T : Show] Show for [T]` is in stdlib/protocols.kai; passing a [Box],
+# with no `impl Show for Box` in scope, exercises its bound.
+
+type Box = Box(Int)
+
+fn main(): Int {
+  let xs: [Box] = [Box(1)]
+  let _ = show(xs)
+  0
+}

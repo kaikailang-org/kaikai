@@ -1,0 +1,8 @@
+# Calling a record type takes one argument per field.
+
+type User = { name: String, age: Int }
+
+fn main(): Unit / Console {
+  let d = User("ada", 36, 99)
+  print(d.name)
+}

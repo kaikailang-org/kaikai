@@ -1,0 +1,7 @@
+# The consumer reaches `leaf` only transitively through `mid`: `leaf`'s
+# intra-module private call must not be reported as a privacy violation.
+import mid
+
+fn main(): Unit / Console {
+  print("#{mid.mid_keep(20)}")
+}

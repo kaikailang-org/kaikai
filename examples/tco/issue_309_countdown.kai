@@ -1,0 +1,15 @@
+# The self tail call sits at the tail of a `match` arm. Arm-exit drops
+# must skip a tail-call sentinel: a drop wrapped around it is either
+# bypassed by the `goto` or double-decrefs after the rebind.
+#
+# Pass criteria: prints `0`, and under `KAI_TRACE_RC=1` the `int` tag's
+# live count at exit does not scale with N.
+
+fn count_down(n: Int): Int = match n {
+  0 -> 0
+  _ -> count_down(n - 1)
+}
+
+fn main() {
+  print("#{count_down(1000000)}")
+}

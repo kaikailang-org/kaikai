@@ -1,0 +1,11 @@
+fn classify(xs: [Int]): String {
+  match xs {
+    [] -> "empty"
+    [only] -> "#{only}"
+    ?tail -> "many"
+  }
+}
+
+fn main() {
+  print(classify([1, 2, 3]))
+}

@@ -1,0 +1,1055 @@
+## The stage that compiles a program by units: a unit whose record still answers
+## for it is taken from the store, and the others go through the back half and
+## the emitter, in batches.
+##
+## A unit waits for the units it names only while its record has to be checked
+## against them. The units that wait are compiled in levels: a level holds the
+## units that name no unit of its own or a later level, and its units go through
+## the back half and the emitter on every thread. What a unit is compiled with
+## depends on the levels alone, so no thread count changes an object.
+
+import compiler.ast_decl
+import compiler.ast_ids
+import compiler.back_door
+import compiler.back_half
+import compiler.back_units
+import compiler.call_facts
+import compiler.call_graph
+import compiler.cache_key
+import compiler.driver_back
+import compiler.driver_backend
+import compiler.driver_cli
+import compiler.driver_mono
+import compiler.driver_plan
+import compiler.emit_native_def
+import compiler.emit_native_proto
+import compiler.emit_native_term
+import compiler.emit_native_units
+import compiler.emit_shared_proto
+import compiler.emit_shared_syms
+import compiler.fn_iface
+import compiler.infer_index
+import compiler.kir
+import compiler.kir_c_modular
+import compiler.kir_inline_beta
+import compiler.kir_lin
+import compiler.kir_syms
+import compiler.kir_tail_plan
+import compiler.kir_tail_report
+import compiler.modules_paths
+import compiler.perceus_decl
+import compiler.program_unit
+import compiler.proto_ids
+import compiler.spec_names
+import compiler.symtab
+import compiler.unit_ask
+import compiler.unit_code
+import compiler.unit_ends
+import compiler.unit_plan
+import compiler.unit_record
+import compiler.unwind_operands
+import compiler.written
+import compiler.unit_diags
+
+## True when `req` builds one object for each unit.
+pub(pkg) fn builds_units(req: Req): Bool = (by_units(req.backend) or req.backend == BkCModular)
+  and (match req.mode {
+    MCheckSiteIds -> false
+    MCheckWrittenEq -> false
+    MDumpPurity -> false
+    MDumpSymIds -> false
+    _ -> true
+  })
+
+# What every unit of a build is compiled with. `plan` is there when the
+# build keeps its objects, `chosen` tells each unit what the compiler chose
+# over the program, and `warned` the warnings to keep with the records.
+type Build = {
+  door: BackDoor,
+  opts: BackOpts,
+  emit: UnitEmit,
+  frames: NFrames,
+  told: Told,
+  specs: SpecNames,
+  root: String,
+  ident: String,
+  plan: Option[UnitPlan],
+  chosen: [(String, String)],
+  warned: DiagIndex
+}
+
+# A unit at its place in the order: the name of its record, what it names and
+# what is planned for it, if the build keeps its objects.
+type Placed = {
+  at: Int,
+  unit: BackUnit,
+  code: String,
+  named: [SymId],
+  plan: Option[PlannedUnit]
+}
+
+# A unit that is done, with the path of its object, or its text in a build
+# that prints the texts.
+type Done = { at: Int, name: String, object: String, tells: UnitTells }
+
+# The build so far. `waiting` are the units to compile, last first, and
+# `awaited` the functions they declare. `unemitted` are the units compiled
+# whose objects are still to be emitted. An object that cannot be emitted
+# clears `ok`. `stale` are the clean units whose record does not stand.
+type Progress = {
+  known: Known,
+  facts: FactIndex,
+  heads: Heads,
+  done: [Done],
+  made: [UnitMade],
+  waiting: [Placed],
+  awaited: NameIndex[SymId],
+  added: NameIndex[SymId],
+  unemitted: [Unemitted],
+  stale: [String],
+  ok: Bool
+}
+
+## How a build by units ended: with an exit code, or finding that the units named had to be read whole.
+pub(pkg) type UnitsEnd = UnitsMade(Int) | UnitsStale([String])
+
+## Compile the program `cx` by units and print the path of each object.
+pub(pkg) fn stage_units(req: Req, cx: Monoed): UnitsEnd / Console + File + Mutable {
+  let (b, program) = build_of(req, cx)
+  let start = Progress {
+    known: known_none(b.door),
+    facts: fact_index_none(),
+    heads: heads_none(),
+    done: [],
+    made: [],
+    waiting: [],
+    awaited: idx_empty(),
+    added: idx_empty(),
+    unemitted: [],
+    stale: [],
+    ok: true
+  }
+  let units = enumerate(with_unreached(program, b.plan))
+  let placed = __par_map(units, u => place(b, u.fst, u.snd))
+  let read = __par_map(placed, u => looked_up(b, u))
+  let sealed = seeded(start, read, store_dirs(b.emit))
+  let p = compile_waiting(
+    b,
+    foldl(sealed.fst, sealed.snd, (acc, r) => take_unit(b, acc, r))
+  )
+  if p.stale != [] {
+    # What was compiled before a unit was found stale is kept for the next build.
+    let _kept = __par_map(list.reverse(p.unemitted), one => kept_unit(b, one))
+    UnitsStale(p.stale)
+  } else {
+    UnitsMade(finish(req, cx, b, p))
+  }
+}
+
+# A clean unit of which a build reads nothing still has its object to link and
+# facts for the units that name its functions. It goes after the unit the plan
+# puts before it.
+fn with_unreached(units: [BackUnit], plan: Option[UnitPlan]): [BackUnit] = match plan {
+  Some(p) -> {
+    let held = foldl(units, idx_empty(), (ix, u) => idx_prepend(ix, u.name, u.name))
+    unreached_loop(p.units, held, units, [])
+  }
+  None -> units
+}
+
+fn unreached_loop(
+  planned: [PlannedUnit],
+  held: NameIndex[String],
+  rest: [BackUnit],
+  acc: [BackUnit]
+): [BackUnit] = match planned {
+  [] -> list.reverse(acc) ++ rest
+  [p, ...more] -> {
+    let name = p.text.name
+    if contains(idx_chain(held, name), name) {
+      match split_after(rest, name, acc) {
+        (done, left) -> unreached_loop(more, held, left, done)
+      }
+    } else if is_some(p.front) {
+      let none = BackUnit { name, decls: [], root: false }
+      unreached_loop(more, held, rest, [none, ...acc])
+    } else {
+      unreached_loop(more, held, rest, acc)
+    }
+  }
+}
+
+# `acc`, newest first, with the units of `units` up to `name`, and those after
+# it; all stay where they are when `name` was taken already.
+fn split_after(units: [BackUnit], name: String, acc: [BackUnit]): ([BackUnit], [BackUnit]) =
+  if any(units, u => u.name == name) {
+    match units {
+      [u, ...rest] if u.name == name -> ([u, ...acc], rest)
+      [u, ...rest] -> split_after(rest, name, [u, ...acc])
+      [] -> (acc, [])
+    }
+  } else {
+    (acc, units)
+  }
+
+# The parts of a build that read the typed program without reading each other.
+type Part
+  = DoorPart(BackDoor, NFrames, Told)
+  | ChosenPart([(String, String)])
+  | UnitsPart([BackUnit])
+
+# What a build compiles its units with, and the units.
+fn build_of(req: Req, cx: Monoed): (Build, [BackUnit]) / Console + File + Mutable {
+  let plan = cx.cutrun.plan
+  let decls = cx.monoed.mono_decls
+  let parts = __par_map(
+    [0, 1, 2],
+    k => match k {
+      0 -> {
+        let door = program_door(req, cx)
+        DoorPart(door, ndecl_frame_env(door.lowering.frame, decls), told_by(decls, door.tab))
+      }
+      1 -> ChosenPart(
+        match plan {
+          Some(p) -> choices_told(p, choices_of(cx))
+          None -> []
+        }
+      )
+      _ -> UnitsPart(program_units(req, cx))
+    }
+  )
+  let ((door, frames, told), chosen, units) = match parts {
+    [DoorPart(a, b, c), ChosenPart(d), UnitsPart(e)] -> ((a, b, c), d, e)
+    _ -> panic("units: one result per part")
+  }
+  let opts = back_opts(req)
+  let frame = door.lowering.frame
+  let build = Build {
+    door,
+    opts,
+    emit: UnitEmit {
+      dir: units_dir(req),
+      ahead: if is_some(plan) { units_read(req) } else { [] },
+      files: cx.cutrun.files,
+      bmode: build_mode(req.mode),
+      ident: ck_key("BUILD1", [build_ident(req), "#{opts.inline} #{opts.tails}"]),
+      form: match req.backend {
+        BkCUnits -> UfC
+        BkCModular -> UfText
+        _ -> UfObject
+      }
+    },
+    frames,
+    told,
+    specs: cx.monoed.specs,
+    root: root_module_name(req.path),
+    ident: exports_text(frame.exports),
+    plan,
+    chosen,
+    warned: diag_index(cx.checked.diags)
+  }
+  (build, units)
+}
+
+# What the compiler chose for the declarations of the whole program.
+fn choices_of(cx: Monoed): [Chosen] {
+  let tab = cx.monoed.emit_tab
+  let of = (why, ids) => map(
+    ids,
+    s => Chosen {
+      why,
+      id: s,
+      name: written_text(sym_name(tab, s))
+    }
+  )
+  concat([
+    of("stamped", cx.stamprun.stamp_ids),
+    of("union", cx.stamprun.stamped.unions),
+    of("shared", shared_ctors(tab))
+  ])
+}
+
+fn exports_text(es: [KExport]): String {
+  let bytes = bin_list_to_bytes(es, e => to_bytes(e))
+  bytes_get_string(bytes, 0, array_length(bytes))
+}
+
+# A clean unit is known by its record, any other by its code.
+fn place(b: Build, at: Int, u: BackUnit): Placed = match b.plan || (p => planned(p, u.name)) {
+  None -> Placed { at, unit: u, code: "", named: named_by(b.told, u.decls), plan: None }
+  Some(p) -> match p.front {
+    Some(f) -> Placed { at, unit: u, code: f.code, named: f.named, plan: Some(p) }
+    None -> Placed {
+      at,
+      unit: u,
+      code: ck_key("UNITS1", [
+        b.emit.ident,
+        b.ident,
+        if u.root { ids_text([b.door.entry]) } else { "" },
+        u.name,
+        p.asked,
+        if b.emit.files.root == "" {
+          ""
+        } else {
+          ck_compose(map(p.text.srcs, s => debug_file(b.emit.files, Some(s.mod))))
+        },
+        chosen_for(b, u.name),
+        unit_code(u, b.specs),
+        caps_text(b, u.decls)
+      ]),
+      named: named_by(b.told, u.decls),
+      plan: Some(p)
+    }
+  }
+}
+
+fn chosen_for(b: Build, unit: String): String =
+  map(find(b.chosen, c => c.fst == unit), .snd) ?? ""
+
+# Whether a written type is a capability depends on what its file sees.
+fn caps_text(b: Build, ds: [Decl]): String = string.join(
+  flat_map(
+    ds,
+    d => match d {
+      DFn(_, _, _, ps, _, _, _, _, _, _, _, mo) ->
+        ["#{list.length(pcap_param_names(b.door.owning.caps, mo, ps))}"]
+      _ -> []
+    }
+  ),
+  " "
+)
+
+# --- one unit ------------------------------------------------------------
+
+fn take_unit(b: Build, p: Progress, found: LookedUp): Progress / Console + File + Mutable {
+  let held = is_some(sole_record(found))
+  let u = found.unit
+  match found.kept {
+    [] if is_clean(u) -> stale(p, u)
+    [] -> wait(p, u)
+    [first, ...rest] -> {
+      let ready =
+        if any(u.named, s => idx_chain_sym(p.awaited, s) != []) { compile_waiting(b, p) } else { p }
+      match find([first, ...rest], answered(b, ready, u, found.facts)) {
+        Some(k) if stands(b, u) -> {
+          note_front(b, u, k.record.tells)
+          reuse(ready, u, k, held)
+        }
+        _ if is_clean(u) -> reuse(stale(ready, u), u, first, held)
+        _ -> wait(ready, u)
+      }
+    }
+  }
+}
+
+# A unit and the records the store has for it. `facts` is the answer to a
+# clean unit of the units whose records are sole.
+type LookedUp = { unit: Placed, kept: [Kept], facts: Option[String] }
+
+fn looked_up(b: Build, u: Placed): LookedUp / Console + File =
+  LookedUp { unit: u, kept: if is_some(u.plan) { records(b, u) } else { [] }, facts: None }
+
+# A record and the directory it was read from, which `checked` replaces with
+# the one its object is in.
+type Kept = { dir: String, record: UnitRecord }
+
+fn records(b: Build, u: Placed): [Kept] / Console + File = flat_map(
+  store_dirs(b.emit),
+  d => match record_read(d, u.code) {
+    Some(r) -> [Kept { dir: d, record: r }]
+    None -> []
+  }
+)
+
+# The records of `found` whose object is whole.
+fn checked(found: LookedUp, objects: [String]): LookedUp / Console + File =
+  LookedUp {
+    ...found,
+    kept: flat_map(
+      found.kept,
+      k => match record_object(k.dir, found.unit.code, k.record, objects) {
+        Some(d) -> [Kept { ...k, dir: d }]
+        None -> []
+      }
+    )
+  }
+
+# The record of a clean unit that has only one: it is reused whatever it
+# answers, so what it tells is known before the units are taken in order.
+fn sole_record(found: LookedUp): Option[Kept] = match found.kept {
+  [k] if is_clean(found.unit) -> Some(k)
+  _ -> None
+}
+
+type Told1 = { at: Int, tells: UnitTells }
+
+type Seed
+  = FactSeed(FactIndex, [(Int, String)])
+  | CallSeed(CallFacts)
+  | LeafSeed(KinTmpls)
+  | TailSeed(TailFacts)
+  | HeadSeed(Heads)
+  | Checked(LookedUp)
+
+type SeedJob = Index(Int) | Check(LookedUp)
+
+# A clean unit with a sole record, by its place, and what it names.
+type Asking = { at: Int, named: [SymId] }
+
+# The answers are made in this many shares, each on its own thread.
+const ANSWER_SHARES: Int = 8
+
+# `read` with each record's object checked against its digest, and `start` with
+# what the sole records tell. The indices and the checks read nothing of each
+# other, so each is made on its own thread. The indices take the records as
+# read: they are built again when a check drops one.
+fn seeded(
+  start: Progress,
+  read: [LookedUp],
+  objects: [String]
+): ([LookedUp], Progress) / Console + File {
+  let held = sole_told(read)
+  let asking = flat_map(
+    read,
+    f => if is_clean(f.unit) and is_some(sole_record(f)) {
+      [Asking { at: f.unit.at, named: f.unit.named }]
+    } else {
+      []
+    }
+  )
+  let none = start.known
+  let jobs =
+    map([0, 1, 2, 3, 4], j => Index(j))
+      ++ map(read, f => Check(f))
+  let parts = __par_map(jobs, j => seed_job(j, none, held, asking, objects))
+  let ((facts, asked), (calls, leaves), (tails, heads), checks) = match parts {
+    [FactSeed(a, b), CallSeed(c), LeafSeed(d), TailSeed(e), HeadSeed(f), ...rest] ->
+      ((a, b), (c, d), (e, f), rest)
+    _ -> panic("units: one result per seed job")
+  }
+  let sealed = flat_map(
+    checks,
+    c => match c {
+      Checked(f) -> [f]
+      _ -> []
+    }
+  )
+  if same_records(read, sealed) {
+    (
+      with_facts(sealed, asked),
+      Progress {
+        ...start,
+        facts: facts,
+        heads: heads,
+        known: Known { calls, leaves, tails }
+      }
+    )
+  } else {
+    seeded(start, sealed, objects)
+  }
+}
+
+fn same_records(a: [LookedUp], b: [LookedUp]): Bool = match (a, b) {
+  ([x, ...xs], [y, ...ys]) ->
+    list.length(x.kept) == list.length(y.kept) and same_records(xs, ys)
+  _ -> true
+}
+
+fn sole_told(read: [LookedUp]): [Told1] = flat_map(
+  read,
+  f => match sole_record(f) {
+    Some(k) -> [Told1 { at: f.unit.at, tells: k.record.tells }]
+    None -> []
+  }
+)
+
+# `asking` in `n` runs, in order.
+fn shares(asking: [Asking], n: Int): [[Asking]] =
+  shares_of(asking, (list.length(asking) + n - 1) / n, n, [])
+
+fn shares_of(rest: [Asking], size: Int, left: Int, acc: [[Asking]]): [[Asking]] =
+  if left == 0 {
+    list.reverse(acc)
+  } else {
+    shares_of(drop(rest, size), size, left - 1, [take(rest, size), ...acc])
+  }
+
+# `answered` and `units` are in the same order.
+fn with_facts(units: [LookedUp], answered: [(Int, String)]): [LookedUp] =
+  fill_facts(units, answered, [])
+
+fn fill_facts(units: [LookedUp], answered: [(Int, String)], acc: [LookedUp]): [LookedUp] =
+  match (units, answered) {
+    ([u, ...us], [(at, facts), ...rest]) if u.unit.at == at ->
+      fill_facts(us, rest, [LookedUp { ...u, facts: Some(facts) }, ...acc])
+    ([u, ...us], _) -> fill_facts(us, answered, [u, ...acc])
+    ([], _) -> list.reverse(acc)
+  }
+
+fn seed_job(
+  j: SeedJob,
+  none: Known,
+  held: [Told1],
+  asking: [Asking],
+  objects: [String]
+): Seed / Console + File =
+  match j {
+    Index(n) -> seed_of(n, none, held, asking)
+    Check(f) -> Checked(checked(f, objects))
+  }
+
+fn seed_of(
+  j: Int,
+  none: Known,
+  held: [Told1],
+  asking: [Asking]
+): Seed / Console + File = match j {
+  0 -> {
+    let facts = foldl(held, fact_index_none(), (ix, h) => fact_index_with(ix, h.at, h.tells))
+    let answered = __par_map(
+      shares(asking, ANSWER_SHARES),
+      share => map(share, a => (a.at, facts_answer(facts, a.at, a.named)))
+    )
+    FactSeed(facts, concat(answered))
+  }
+  1 -> CallSeed(foldl(held, none.calls, (c, h) => facts_with_private(c, h.tells.calls)))
+  2 -> LeafSeed(foldl(held, none.leaves, (l, h) => kin_tmpls_over(h.tells.leaves, l)))
+  3 -> TailSeed(foldl(held, none.tails, (t, h) => known_tails(t, h.tells)))
+  _ -> HeadSeed(foldl(held, heads_none(), (hs, h) => heads_with(hs, h.tells.heads)))
+}
+
+# `held` records are in `p`'s indices already.
+fn reuse(p: Progress, u: Placed, k: Kept, held: Bool): Progress {
+  let done = Done {
+    at: u.at,
+    name: u.unit.name,
+    object: "#{k.dir}/#{k.record.object}",
+    tells: k.record.tells
+  }
+  if held {
+    Progress { ...p, done: [done, ...p.done] }
+  } else {
+    add_done(Progress { ...p, known: known_with(p.known, k.record.tells) }, done)
+  }
+}
+
+# Whether a record of `u` was made under what the program answers now. How the
+# functions a clean unit names are declared is what told it clean, and some may
+# not have been read.
+fn answered(b: Build, p: Progress, u: Placed, seen: Option[String]): (Kept) -> Bool =
+  if is_clean(u) {
+    let facts = match seen {
+      Some(facts) if not any(u.named, s => idx_chain_sym(p.added, s) != []) -> facts
+      _ -> facts_answer(p.facts, u.at, u.named)
+    }
+    k => k.record.asked.facts == facts
+  } else {
+    let asked = answers(b.told, p.facts, u.at, u.named)
+    k => k.record.asked == asked
+  }
+
+fn is_clean(u: Placed): Bool = match u.plan {
+  Some(p) -> is_some(p.front)
+  None -> false
+}
+
+# Whether the compiler still chooses for a clean unit what it chose for its object.
+fn stands(b: Build, u: Placed): Bool = match u.plan || .front {
+  Some(f) -> f.chosen == chosen_for(b, u.unit.name)
+  None -> true
+}
+
+# A clean unit has no code to compile here. What its old record tells goes on
+# to the units after it, so that one reading finds as many as it can.
+fn stale(p: Progress, u: Placed): Progress =
+  Progress { ...p, stale: [u.unit.name, ...p.stale] }
+
+# Leave the next build what tells that `u` is clean.
+fn note_front(b: Build, u: Placed, tells: UnitTells): Unit / Console + File = match (
+  u.plan,
+  b.plan
+) {
+  (Some(p), Some(plan)) if is_none(p.front) and (not u.unit.root) ->
+    front_write(p, UnitFront {
+      sources: p.sources,
+      aliases: plan.aliases,
+      shown: p.shown.mods,
+      told: told_of(p.shown.mods),
+      asked: p.asked,
+      chosen: chosen_for(b, u.unit.name),
+      code: u.code,
+      named: u.named,
+      pasted: pasted_of(tells),
+      diags: kept_of(b.warned, p.text.srcs)
+    })
+  _ -> ()
+}
+
+# The functions of a unit whose bodies the units after it compile as their own.
+fn pasted_of(tells: UnitTells): [SymId] {
+  let stubs = foldl(tells.bodies, idx_empty(), (ix, m) => idx_prepend(ix, m.stub, m.stub))
+  let split =
+    filter(tells.heads, r => any(idx_chain(stubs, r.sym), s => s == r.sym))
+      | (r => fnid_sym(kfn_fid(r.f)))
+  map(tells.leaves, kin_tmpl_decl) ++ split
+}
+
+fn wait(p: Progress, u: Placed): Progress = Progress {
+  ...p,
+  waiting: [u, ...p.waiting],
+  awaited: foldl(
+    u.unit.decls,
+    p.awaited,
+    (ix, d) => match d {
+      DFn(_, fid, _, _, _, _, _, _, _, _, _, _) if not bu_is_copy(d) ->
+        idx_prepend_sym(ix, fnid_sym(fid), fnid_sym(fid))
+      _ -> ix
+    }
+  )
+}
+
+fn add_done(p: Progress, d: Done): Progress = Progress {
+  ...p,
+  added: foldl(d.tells.facts, p.added, (ix, f) => idx_prepend_sym(ix, f.id, f.id)),
+  facts: fact_index_with(p.facts, d.at, d.tells),
+  heads: heads_with(p.heads, d.tells.heads),
+  done: [d, ...p.done]
+}
+
+# --- a level --------------------------------------------------------------
+
+# What a unit gives the build once lowered: what it tells, and the unit.
+type Compiled = { tells: UnitTells, lowered: UnitMade }
+
+# A unit compiled and what its object is emitted under: the facts and the
+# signatures of the levels below it.
+type Unemitted = {
+  unit: Placed,
+  made: Compiled,
+  facts: FactIndex,
+  heads: Heads,
+  emits: Bool
+}
+
+# A function of a waiting unit and the level of that unit.
+type AtLevel = { id: SymId, level: Int }
+
+type Levels = { held: NameIndex[AtLevel], rows: [(Int, Placed)], top: Int }
+
+# Lowering and compiling need no other unit, so every unit takes them at once.
+# The ownership pass needs the private calls of the units below, and compiling
+# needs what every function named below turned out to do: each goes by levels
+# of its own.
+fn compile_waiting(b: Build, p: Progress): Progress / Console + File + Mutable = match p.waiting {
+  [] -> p
+  _ -> {
+    let units = list.reverse(p.waiting)
+    # The two orders read the same units and not each other.
+    let (owning, by_level) =
+      match __par_map([asks_after, declares_body], h => levels_of(units, h)) {
+        [a, b] -> (a, b)
+        _ -> panic("units: one set of levels per order")
+      }
+    let ready = __par_map(concat(owning), u => unbox_step(b, u))
+    let owned = foldl(
+      split_levels(ready, owning, []),
+      Owning { calls: p.known.calls, levels: [] },
+      (acc, ready_level) => own_level(b, acc, ready_level)
+    )
+    let lowered = __par_map(concat(list.reverse(owned.levels)), s => lower_step(b, s))
+    compile_levels(
+      b,
+      Progress { ...p, waiting: [], awaited: idx_empty() },
+      in_order(lowered, concat(by_level)),
+      by_level
+    )
+  }
+}
+
+# Whether a unit that names `d` needs the unit that declares it to go first.
+type Holds = (Decl) -> Bool
+
+fn declares_body(d: Decl): Bool = match d {
+  DFn(_, _, _, _, _, _, _, _, _, _, _, _) -> not bu_is_copy(d)
+  _ -> false
+}
+
+# How an exported function is called is written in its signature.
+fn asks_after(d: Decl): Bool = declares_body(d) and (not cf_exported(d))
+
+fn in_order(lowered: [Halfway], units: [Placed]): [Halfway] {
+  let by_name =
+    foldl(lowered, idx_empty(), (ix, h) => idx_prepend(ix, h.stepped.unit.unit.name, h))
+  flat_map(units, u => by_name_of(by_name, u.unit.name))
+}
+
+fn by_name_of(ix: NameIndex[Halfway], name: String): [Halfway] =
+  take(filter(idx_chain(ix, name), h => h.stepped.unit.unit.name == name), 1)
+
+# A unit before its ownership pass, after it, and after its lowering.
+type Readied = { unit: Placed, unboxed: Unboxed }
+
+type Stepped = { unit: Placed, step: UnitStep }
+
+type Halfway = { stepped: Stepped, kp: KProgram }
+
+# The calls known so far and the units of each level, the last level first.
+type Owning = { calls: CallFacts, levels: [[Stepped]] }
+
+fn unbox_step(b: Build, u: Placed): Readied / Console + Mutable =
+  Readied { unit: u, unboxed: bh_unboxed(u.unit, b.door) }
+
+# `ready`, one row for each unit of `levels` in order, by level.
+fn split_levels(ready: [Readied], levels: [[Placed]], acc: [[Readied]]): [[Readied]] =
+  match levels {
+    [] -> list.reverse(acc)
+    [level, ...more] -> {
+      let n = list.length(level)
+      split_levels(drop(ready, n), more, [take(ready, n), ...acc])
+    }
+  }
+
+fn own_level(
+  b: Build,
+  acc: Owning,
+  units: [Readied]
+): Owning / Console + File + Mutable {
+  let one = (r: Readied) => Stepped {
+    unit: r.unit,
+    step: bh_owned(r.unit.unit, r.unboxed, acc.calls, b.door)
+  }
+  let done = match units {
+    [u] -> [one(u)]
+    _ -> __par_map(units, one)
+  }
+  let calls = foldl(
+    done,
+    acc.calls,
+    (known, s) => facts_with_private(
+      known,
+      private_calls(s.step.owned.calls, s.step.unboxed.unboxed)
+    )
+  )
+  Owning { calls, levels: [done, ...acc.levels] }
+}
+
+fn lower_step(b: Build, s: Stepped): Halfway / Console =
+  Halfway { stepped: s, kp: bh_lowered(s.step, b.door) }
+
+fn compile_levels(
+  b: Build,
+  p: Progress,
+  lowered: [Halfway],
+  levels: [[Placed]]
+): Progress / Console + File + Mutable = match levels {
+  [] -> p
+  [level, ...more] -> {
+    let n = list.length(level)
+    compile_levels(b, compile_level(b, p, take(lowered, n)), drop(lowered, n), more)
+  }
+}
+
+# `units`, which are in the order of the units, by level and in that order
+# within each.
+fn levels_of(units: [Placed], holds: Holds): [[Placed]] {
+  let done = foldl(
+    units,
+    Levels { held: idx_empty(), rows: [], top: 0 },
+    (acc, u) => level_one(acc, u, holds)
+  )
+  let rows = list.reverse(done.rows)
+  map([0..done.top], k => map(filter(rows, r => r.fst == k), .snd))
+}
+
+# A unit that holds a copy of a function may still name the function itself,
+# which `named` leaves out as one the unit declares.
+fn level_one(acc: Levels, u: Placed, holds: Holds): Levels {
+  let copied = flat_map(filter(u.unit.decls, bu_is_copy), declared_fn)
+  let level = foldl(
+    u.named ++ copied,
+    0,
+    (n, s) => match find(idx_chain_sym(acc.held, s), h => h.id == s) {
+      Some(h) -> if h.level >= n { h.level + 1 } else { n }
+      None -> n
+    }
+  )
+  Levels {
+    held: foldl(
+      u.unit.decls,
+      acc.held,
+      (ix, d) => match d {
+        DFn(_, fid, _, _, _, _, _, _, _, _, _, _) if holds(d) ->
+          idx_prepend_sym(ix, fnid_sym(fid), AtLevel { id: fnid_sym(fid), level })
+        _ -> ix
+      }
+    ),
+    rows: [(level, u), ...acc.rows],
+    top: if level > acc.top { level } else { acc.top }
+  }
+}
+
+fn compile_level(
+  b: Build,
+  p: Progress,
+  units: [Halfway]
+): Progress / Console + File + Mutable {
+  let known = p.known
+  # A stale pass lacks the heads of its stale units: what it emits would be
+  # kept under the name of the whole program's.
+  let emits = p.stale == []
+  let one = (h: Halfway) => compile_unit(b, known, h)
+  let made = match units {
+    [u] -> [one(u)]
+    _ -> __par_map(units, one)
+  }
+  # No unit of a level names one before it in the same level, so the facts of
+  # the levels below answer for each.
+  foldl(
+    zip(units, made),
+    p,
+    (acc, um) => take_compiled(
+      b,
+      acc,
+      Unemitted {
+        unit: um.fst.stepped.unit,
+        made: um.snd,
+        facts: p.facts,
+        heads: p.heads,
+        emits
+      }
+    )
+  )
+}
+
+fn compile_unit(
+  b: Build,
+  known: Known,
+  h: Halfway
+): Compiled / Console + File + Mutable {
+  let u = h.stepped.unit
+  match bh_made(h.stepped.step, h.kp, known, b.opts) {
+    [m, ..._] -> Compiled {
+      tells: tells_of(m, s => pid_is_impl(b.door.lowering.frame.ids, s), b.root),
+      lowered: m
+    }
+    [] -> panic("the back half lost the unit #{u.unit.name}")
+  }
+}
+
+# What is left once every unit is lowered: the object of each unit compiled,
+# the object of the program and the tail calls to report. None waits for
+# another, so they share the threads.
+type Job = TailJob | ProgramJob | UnitJob(Unemitted)
+
+type Ran
+  = TailRan([String])
+  | ProgramRan(Option[String])
+  | UnitRan(String, Option[String])
+
+fn run_job(
+  b: Build,
+  rest: [Decl],
+  heads: Heads,
+  done: [Done],
+  job: Job
+): Ran / Console + File =
+  match job {
+    TailJob -> TailRan(tail_lines(b, b.door.lowering.frame.tab, map(done, .tells)))
+    ProgramJob -> ProgramRan(program_object(b, rest, heads, done))
+    UnitJob(one) -> {
+      let (name, path) = kept_unit(b, one)
+      UnitRan(name, path)
+    }
+  }
+
+fn program_object(
+  b: Build,
+  rest: [Decl],
+  heads: Heads,
+  done: [Done]
+): Option[String] / Console + File {
+  let runners = flat_map(map(done, .tells), .runners)
+  let kp = KProgram { ...b.door.lowering.frame, runners: runners }
+  emit_program_object(b.emit, kp, program_of(rest, b, done), heads, b.frames)
+}
+
+# Emit the object of a unit just compiled and leave its record for the builds
+# after this one.
+fn kept_unit(
+  b: Build,
+  one: Unemitted
+): (String, Option[String]) / Console + File {
+  let u = one.unit
+  let m = one.made.lowered
+  let object = if one.emits {
+    emit_unit_object(b.emit, u.unit.name, m.kp, m.decls.owned, one.heads, b.frames)
+  } else {
+    Some("")
+  }
+  match object {
+    Some(path) if is_some(u.plan) and one.emits -> {
+      record_write(b.emit.dir, u.code, UnitRecord {
+        asked: answers(b.told, one.facts, u.at, u.named),
+        object: path_last(path),
+        tells: one.made.tells
+      })
+      note_front(b, u, one.made.tells)
+    }
+    _ -> ()
+  }
+  (u.unit.name, object)
+}
+
+fn take_compiled(b: Build, p: Progress, one: Unemitted): Progress {
+  let u = one.unit
+  let c = one.made
+  let next = Progress {
+    ...p,
+    known: known_with(p.known, c.tells),
+    made: if is_some(b.plan) { p.made } else { p.made ++ [c.lowered] },
+    unemitted: [one, ...p.unemitted]
+  }
+  add_done(next, Done { at: u.at, name: u.unit.name, object: "", tells: c.tells })
+}
+
+# --- the program unit ----------------------------------------------------
+
+fn finish(
+  req: Req,
+  cx: Monoed,
+  b: Build,
+  p: Progress
+): Int / Console + File + Mutable {
+  # A unit's place and what it tells are known before its object is.
+  let done = sort_by(p.done, (x, y) => x.at - y.at)
+  let units = map(list.reverse(p.unemitted), one => UnitJob(one))
+  # A thread's share is frozen whole, so the jobs hold what they read of the
+  # typed program and not the program.
+  let rest = program_decls(cx)
+  let heads = p.heads
+  let ran = __par_map([TailJob, ProgramJob, ...units], j => run_job(b, rest, heads, done, j))
+  let (lines, program, emitted) = match ran {
+    [TailRan(a), ProgramRan(b), ...rest] -> (a, b, rest)
+    _ -> panic("units: the tail and program jobs answer first")
+  }
+  let paths = foldl(
+    emitted,
+    idx_empty(),
+    (ix, r) => match r {
+      UnitRan(name, Some(path)) -> idx_prepend(ix, name, (name, path))
+      _ -> ix
+    }
+  )
+  let ok = all(
+    emitted,
+    r => match r {
+      UnitRan(_, path) -> is_some(path)
+      _ -> false
+    }
+  )
+  if not ok {
+    1
+  } else {
+    each(lines, line => eprint(line))
+    if req.kir_verify != "" {
+      let _k = kir_lin_hook(back_join(p.made, b.door).kp, req.kir_verify)
+    } else {
+      ()
+    }
+    match program {
+      None -> 1
+      Some(obj) -> {
+        print_objects(req, b, obj, map(done, d => object_of(paths, d)))
+        0
+      }
+    }
+  }
+}
+
+# A unit compiled here has its object among `paths`; a reused one already.
+fn object_of(paths: NameIndex[(String, String)], d: Done): Done =
+  match find(idx_chain(paths, d.name), e => e.fst == d.name) {
+    Some(e) -> Done { ...d, object: e.snd }
+    None -> d
+  }
+
+fn print_objects(req: Req, b: Build, program: String, done: [Done]): Unit / Console =
+  print(match b.emit.form {
+    UfText -> kc_unit_stream(
+      map(done, d => (d.name, d.object)) ++ [("__program__", program)],
+      "k748x#{string.length(req.src)}"
+    )
+    _ -> string.join([program, ...map(done, .object)], "\n")
+  })
+
+# A cycle of calls may pass through a closure another unit runs, so what is
+# recursive is asked of the program.
+fn tail_lines(b: Build, tab: SymTab, tells: [UnitTells]): [String] / Console + File =
+  match flat_map(tells, .misses) {
+    [] -> []
+    ms -> {
+      let found = ends_kept(
+        ends_dir(b),
+        () => ck_key("TAILS1", map(tells, .graph))
+      ) { Ends { rebuilds: [], syms: kt_recursive(flat_map(tells, .nodes)) } }
+      kt_lines_on(tab, () => flat_map(tells, .nodes), found.syms, ms)
+    }
+  }
+
+fn ends_dir(b: Build): String = if is_some(b.plan) { b.emit.dir } else { "" }
+
+# The declarations of the program unit that no unit tells: a build that left
+# the types of a clean unit unread takes them from its record.
+fn program_decls(cx: Monoed): [Decl] =
+  filter(cx.monoed.mono_decls, d => declared_fn(d) == [] and is_none(wrapped_type_sym(d)))
+
+# A constructor some code of the program rebuilds in place is not interned, and
+# an impl nothing looks up is not registered: only the functions the program can
+# run are asked, whatever their units hold.
+fn program_of(rest: [Decl], b: Build, done: [Done]): ProgramUnit / Console + File {
+  let tells = map(done, .tells)
+  let tab = b.door.tab
+  let decls = concat([rest, flat_map(tells, .types), flat_map(tells, .impls)])
+  let ids = b.door.lowering.frame.ids
+  let fns = register_fn_decls(decls, tab, b.specs, b.door.entry)
+  let frame = b.door.lowering.frame
+  let nodes = flat_map(tells, .nodes)
+  let roots = concat([
+    nodes |? (n => n.decl == b.door.entry) | .sym,
+    map(flat_map(tells, .runners), .sym),
+    flat_map(concat([frame.defaults, frame.runner_defaults, frame.synth_defaults]), default_syms),
+    map(frame.exports, .sym)
+  ])
+  let table = nproto_impls(decls, ids, fns)
+  let found = ends_kept(
+    ends_dir(b),
+    () => ck_key(
+      "REACH1",
+      concat([
+        map(tells, .graph),
+        ["|"],
+        roots,
+        ["|"],
+        map(table, i => "#{i.proto} #{i.op} #{i.sym}")
+      ])
+    )
+  ) {
+    let r = reached(call_index(nodes), roots, table)
+    Ends { rebuilds: r.rebuilds, syms: r.syms }
+  }
+  let runs = reached_of(found.rebuilds, found.syms)
+  let pu = program_unit(decls, tab, ids, register_variants(decls, tab), fns, runs.rebuilds)
+  ProgramUnit {
+    ...pu,
+    impls: filter(pu.impls, im => reached_impl(runs, pimpl_csym(pu.fx, im.row)))
+  }
+}
+
+fn default_syms(d: KDefault): [String] = match d {
+  KDef(_, ops) -> map(
+    ops,
+    o => match o {
+      KDOp(_, sym, _) -> sym
+    }
+  )
+}

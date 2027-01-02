@@ -1,0 +1,13 @@
+# Mutable counter using a `var` cell: `var x := init` declares a `State[Int]`
+# cell, read as `x` and written with `x := v`.
+#
+# Sister demo to `state_explicit/` (explicit State[Int] handler).
+
+fn main(): Int / Console {
+  var n := 0
+  n := n + 1
+  n := n + 1
+  n := n + 1
+  Console.print("#{n}")
+  0
+}

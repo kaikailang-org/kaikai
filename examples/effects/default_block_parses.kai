@@ -1,0 +1,22 @@
+# Parse a `default { clauses }` block inside an effect declaration. The body is
+# wrapped in an explicit `handle`, so this exercises only the parser and AST.
+
+effect Greet {
+  hello(name: String): Unit
+  default {
+    hello(name, resume) -> resume(())
+    return(x) -> x
+  }
+}
+
+fn main(): Int {
+  let r = handle {
+    Greet.hello("world")
+    7
+  } with Greet {
+    hello(_name, resume) -> resume(())
+    return(x) -> x
+  }
+  assert r == 7
+  0
+}

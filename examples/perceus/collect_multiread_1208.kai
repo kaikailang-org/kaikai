@@ -1,0 +1,24 @@
+# A stage run in place of a call through a parameter that reads a BOXED value
+# more than once (`p => R { a: p.a, b: p.b }`): each read takes its own
+# reference and none finds the value freed, so every field of every element
+# must round-trip.
+
+type Src = { a: String, b: String }
+
+type Dst = { x: String, y: String }
+
+fn to_dst(p: Src): Dst = Dst { x: p.a, y: p.b }
+
+fn each_dst(xs: [Src], ^f: (Src) -> Dst): [Dst] = match xs {
+  [] -> []
+  [h, ...t] -> [f(h), ...each_dst(t, f)]
+}
+
+fn show(d: Dst): String = d.x ++ "/" ++ d.y
+
+fn main(): Int / Stdout {
+  let srcs = [Src { a: "A1", b: "B1" }, Src { a: "A2", b: "B2" }, Src { a: "A3", b: "B3" }]
+  let dsts = each_dst(srcs, to_dst)
+  dsts | (d => Stdout.print(show(d)))
+  0
+}

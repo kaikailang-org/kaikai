@@ -1,0 +1,20 @@
+# Annotation-driven disambiguation is the way out when a bare ctor would be
+# ambiguous: a return type of `: Response` propagates into the body's bare ctor
+# calls, so `Ok(s)` and `NotFound` resolve to the user variants. There is no
+# `<Type>.<Ctor>(...)` form.
+
+pub type Response = Ok(String) | NotFound
+
+fn show(r: Response): String = match r {
+  Ok(s) -> "ok " ++ s
+  NotFound -> "404"
+}
+
+fn make_ok(s: String): Response = Ok(s)
+
+fn make_404(): Response = NotFound
+
+fn main(): Unit / Stdout {
+  println(show(make_ok("hi")))
+  println(show(make_404()))
+}

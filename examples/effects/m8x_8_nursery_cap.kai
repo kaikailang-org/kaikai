@@ -1,0 +1,21 @@
+# Cap-binding nursery surface: `nursery { n -> n.spawn(task) | n.await }`, the
+# form in `docs/structured-concurrency.md` §*Type system* and
+# `docs/syntax-sugars.md` §1. The pre-typecheck pass strips `n` from the lambda
+# parameter list and rewrites every `n.<spawn|await|select|cancel|...>` to the
+# corresponding `Spawn.<op>`.
+
+import spawn
+
+fn task1(): Int = 11
+
+fn task2(): Int = 22
+
+fn main(): Int / Console + Spawn {
+  let total = nursery { n ->
+    let f1 = n.spawn(task1)
+    let f2 = n.spawn(task2)
+    n.await(f1) + n.await(f2)
+  }
+  Stdout.print("#{total}")
+  0
+}

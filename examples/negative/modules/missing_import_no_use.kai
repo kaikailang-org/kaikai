@@ -1,0 +1,7 @@
+# Negative fixture (modules): a failed import must abort compilation
+# with a non-zero exit even when nothing references the missing
+# module.
+
+import nothing_here_no_use
+
+fn main(): Int = 0

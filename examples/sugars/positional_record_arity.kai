@@ -1,0 +1,10 @@
+# Positional record sugar rejects arity mismatch. `Complex` declares
+# two fields; supplying one positional field fails at the desugar
+# boundary.
+
+type Complex = { re: Real, im: Real }
+
+fn main(): Unit / Stdout {
+  let z = Complex { 1.0 }
+  Stdout.print("#{z.re}")
+}

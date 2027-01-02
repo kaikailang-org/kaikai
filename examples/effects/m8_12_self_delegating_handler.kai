@@ -1,0 +1,28 @@
+# A handler clause body that invokes its own effect must reach the outer handler:
+# the lookup skips the node that is dispatching, or the call would re-enter
+# itself until the stack blows. Args are evaluated before the node is marked (an
+# arg like `Inc.tick()` must still see it), and every mark is paired with a
+# restore.
+#
+# The outer tick runs and `main` asserts 11; the Makefile gate also matches the
+# count of `kaix_disp_enter` against `kaix_disp_leave` in the emitted C.
+
+effect Inc {
+  tick(): Int
+}
+
+fn main(): Int {
+  let r = handle {
+    handle {
+      Inc.tick()
+    } with Inc {
+      tick(resume) -> resume(Inc.tick() + 1)
+      return(x) -> x
+    }
+  } with Inc {
+    tick(resume) -> resume(10)
+    return(x) -> x
+  }
+  assert r == 11
+  0
+}

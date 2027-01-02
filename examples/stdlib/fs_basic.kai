@@ -1,0 +1,56 @@
+# End-to-end smoke for the `fs.file` wrappers:
+#
+#   1. write overwrites a path with deterministic content
+#   2. read round-trips that content byte-for-byte
+#   3. append concatenates new content onto the existing file
+#   4. read round-trips the post-append concatenation
+#   5. write on a path that already has content truncates it
+#
+# The path is fixed (`/tmp/kaikai-fs-basic.txt`); every run begins by
+# overwriting it with a known byte sequence.
+
+import fs.file
+
+fn main(): Unit / Stdout + File {
+  let path = "/tmp/kaikai-fs-basic.txt"
+
+  # Step 1 — clean overwrite, a baseline even if a prior run left content.
+  let _ = file.write(path, "hello, kaikai\n")
+  let after_write = file.read(path) |> unwrap_or("")
+  if after_write == "hello, kaikai\n" {
+    Stdout.print("write+read ok")
+  } else {
+    Stdout.print("write+read MISMATCH: " ++ after_write)
+  }
+
+  # Step 2 — append: the original plus the appended suffix.
+  let _ = file.append(path, "second line\n")
+  let after_append = file.read(path) |> unwrap_or("")
+  if after_append == "hello, kaikai\nsecond line\n" {
+    Stdout.print("append+read ok")
+  } else {
+    Stdout.print("append+read MISMATCH: " ++ after_append)
+  }
+
+  # Step 3 — append onto an empty file.
+  let _ = file.write(path, "")
+  let _ = file.append(path, "first")
+  let after_first_append = file.read(path) |> unwrap_or("")
+  if after_first_append == "first" {
+    Stdout.print("append-onto-empty ok")
+  } else {
+    Stdout.print("append-onto-empty MISMATCH: " ++ after_first_append)
+  }
+
+  # Step 4 — overwrite after append: write truncates rather than appends, and
+  # leaves the clean state the next run begins with.
+  let _ = file.write(path, "final\n")
+  let after_overwrite = file.read(path) |> unwrap_or("")
+  if after_overwrite == "final\n" {
+    Stdout.print("overwrite-after-append ok")
+  } else {
+    Stdout.print("overwrite-after-append MISMATCH: " ++ after_overwrite)
+  }
+
+  Stdout.print("done")
+}

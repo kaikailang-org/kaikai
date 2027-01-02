@@ -1,0 +1,36 @@
+# A tagged-Int immediate slot disqualifies a variant from the native runtime's
+# immortal-variant cache: interning one cell per distinct Int would saturate
+# the fixed-size table. Each round builds a fresh `Expr` tree whose leaves
+# carry the round index, so the live set must stay constant. The parity
+# harness gates native == C on the printed sum.
+
+type Expr
+  = Lit(Int)
+  | Add(Expr, Expr)
+  | Mul(Expr, Expr)
+
+fn eval(e: Expr): Int =
+  match e {
+    Lit(n) -> n
+    Add(a, b) -> eval(a) + eval(b)
+    Mul(a, b) -> eval(a) * eval(b)
+  }
+
+# A fresh 3-node tree carrying the variable index `k` in its leaves.
+fn tree(k: Int): Expr = Add(Mul(Lit(k), Lit(2)), Lit(k))
+
+fn rounds(i: Int, acc: Int): Int =
+  if i == 0 {
+    acc
+  } else {
+    rounds(i - 1, acc + eval(tree(i)))
+  }
+
+fn main(): Int / Console {
+  # 300 rounds: enough that an immortalising run would intern 300 distinct
+  # `Lit(i)` cells (plus the composites), but small enough to stay a fast
+  # tier fixture. eval(tree(k)) = k*2 + k = 3k, summed over 1..300:
+  # 3 * (300*301/2) = 3 * 45150 = 135450.
+  print("#{rounds(300, 0)}")
+  0
+}

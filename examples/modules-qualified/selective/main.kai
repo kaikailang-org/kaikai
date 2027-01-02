@@ -1,0 +1,13 @@
+# Selective import: `import arith.{add1, double}` binds those names
+# unqualified, while every export stays reachable as `arith.<fn>`,
+# including the unlisted `square`.
+
+import arith.{add1, double}
+
+fn main() {
+  # Unqualified — bound by the selective import.
+  print("#{add1(41)}")
+  print("#{double(21)}")
+  # Qualified — works for every export, including non-selected.
+  print("#{arith.square(7)}")
+}

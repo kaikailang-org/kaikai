@@ -1,0 +1,9 @@
+# stdlib `repeat(n) { body }`, the single-trailing-lambda form. `repeat` has
+# several auto-loaded candidates (`loop`, `list`, `string`), and a discarded
+# probe of one must not leak substitutions into another.
+
+import loop
+
+fn main(): Unit / Console {
+  repeat(3) { print("hi") }
+}

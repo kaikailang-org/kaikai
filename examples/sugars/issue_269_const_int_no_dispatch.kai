@@ -1,0 +1,7 @@
+# The const-reference desugar subtracts param, lambda, let and match-arm binders
+# from the const-name set, so a parameter `x` (as in stdlib's
+# `repeat(x: a, n: Int)`) shadows a top-level `const x`.
+
+const X: Int = 1
+
+fn main() = ()

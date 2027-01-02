@@ -1,0 +1,4 @@
+import main
+
+## M.
+pub fn fm(): Int = 1

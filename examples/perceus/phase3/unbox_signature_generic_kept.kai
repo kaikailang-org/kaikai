@@ -1,0 +1,18 @@
+# Unboxing fixture — generic functions stay boxed.
+#
+# `pick` is `[T] (T, T, Bool) -> T`. The generic param T cannot be unboxed
+# without monomorphisation: the classifier excludes any DFn with
+# `tparams != []`, so the emitted C keeps `KaiValue *` params and result.
+#
+# The driver instantiates pick at Int and Bool; the result still
+# round-trips through `KaiValue *`. The fixture validates that
+# the call sites compose correctly even when the wrapper produces
+# a boxed result that the surrounding context unboxes.
+
+fn pick[t](a: t, b: t, take_a: Bool): t = if take_a { a } else { b }
+
+fn main() {
+  let n = pick(10, 20, true)
+  let m = pick(30, 40, false)
+  print("#{n + m}")
+}

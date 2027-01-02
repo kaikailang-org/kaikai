@@ -1,0 +1,17 @@
+# A union-style `type` declaration compiles and matches on its
+# variants.
+
+type Color = Red | Green | Blue
+
+fn show(c: Color): String = match c {
+  Red -> "red"
+  Green -> "green"
+  Blue -> "blue"
+}
+
+fn main(): Int / Stdout {
+  Stdout.print(show(Red))
+  Stdout.print(show(Green))
+  Stdout.print(show(Blue))
+  0
+}

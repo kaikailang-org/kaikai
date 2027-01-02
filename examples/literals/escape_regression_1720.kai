@@ -1,0 +1,16 @@
+# A `\u{...}` escape must compile and yield the codepoint on the C backend,
+# not the literal characters. Unknown escapes such as `\q` are rejected
+# (escape_unknown.kai).
+
+fn main(): Int / Console {
+  # One byte, not five characters.
+  print(show(string.length("\u{1b}")))
+
+  # Escapes mixed with plain text.
+  print("a\tb|\x41|")
+
+  # An ANSI colour sequence.
+  let red = "\u{1b}[31m"
+  print("#{string.length(red)}")
+  0
+}

@@ -1,0 +1,28 @@
+# Spawn.cancel(target) reaches a fiber parked on the reactor (timer, socket,
+# stdin, signal): cancel detaches it from its waiter list and unparks it,
+# `kai_sched_park` checks for cancel on resume before retrying the syscall, and
+# `await` accepts CANCELLED as well as DONE.
+#
+# `time.sleep` stands in for a network wait, so no network stack is needed.
+
+import time
+import spawn
+
+fn sleeper(): Unit / Clock + Cancel =
+  time.sleep(time.seconds(60))  # would block for a minute without cancel
+
+fn canceller(target: Fiber[Unit]): Unit / Clock + Spawn + Cancel {
+  time.sleep(time.millis(100))
+  Spawn.cancel(target)
+}
+
+fn main(): Int / Spawn + Clock + Cancel + Stdout {
+  Stdout.print("nursery start")
+  nursery { n ->
+    let server = n.spawn(sleeper)
+    let _ = n.spawn { canceller(server) }
+    n.await(server)
+  }
+  Stdout.print("nursery end")
+  0
+}

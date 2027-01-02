@@ -1,0 +1,22 @@
+# examples/perceus/phase4_payload_rc.kai — a variant whose entire payload is
+# primitive (no pointer slot): freeing an all-Int `ITR` cell never cascades
+# `kai_decref` into the payload, so under `KAI_TRACE_RC` the only
+# `kai_free_value` events are the cells themselves.
+
+pub type IntTriple = ITR(Int, Int, Int)
+
+fn sum_one(t: IntTriple): Int = match t {
+  ITR(a, b, c) -> a + b + c
+}
+
+fn build_loop(n: Int, acc: Int): Int =
+  if n <= 0 {
+    acc
+  } else {
+    let t = ITR(n, n * 2, n * 3)
+    build_loop(n - 1, acc + sum_one(t))
+  }
+
+fn main(): Unit / Console {
+  print("#{build_loop(10, 0)}")
+}

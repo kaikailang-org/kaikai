@@ -1,0 +1,16 @@
+# `Writer[W]` is a parameterised effect for accumulating logs. The handler state
+# holds `[W]`, initialised to `[]` and grown by `tell` clauses that resume with
+# the appended list. After two `tell` calls it is `[1, 2]`, of length `2`.
+
+fn main(): Int {
+  let r = handle {
+    Writer.tell(1)
+    Writer.tell(2)
+    ()
+  } with Writer[Int]([]) {
+    tell(w, resume) -> resume((), log ++ [w])
+    return(x) -> list.length(log)
+  }
+  assert r == 2
+  0
+}

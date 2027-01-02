@@ -1,0 +1,2 @@
+## The number one.
+pub fn one(): Int = 1

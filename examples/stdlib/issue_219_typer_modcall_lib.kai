@@ -1,0 +1,8 @@
+# Helper module for issue_219_typer_modcall.kai: exports a `repeat` returning a
+# `String`, the same bare name `list.repeat` exports against `[a]`.
+#
+# `repeat` is implemented as a tag-prefixed identity to keep the
+# fixture allocation-bound and avoid any bare-name self-recursion
+# (which would mask the typer-side bug under test).
+pub fn repeat(s: String, n: Int): String =
+  "[lib]" ++ s ++ "#{n}"

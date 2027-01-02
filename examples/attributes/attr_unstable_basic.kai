@@ -1,0 +1,10 @@
+# Positive fixture — `#[unstable]` on a `pub fn`: it parses cleanly and the
+# wrapped declaration behaves as usual.
+
+#[unstable]
+pub fn answer(): Int = 42
+
+fn main(): Unit / Console {
+  let a = answer()
+  print("#{a}")
+}

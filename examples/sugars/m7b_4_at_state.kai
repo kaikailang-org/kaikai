@@ -1,0 +1,11 @@
+# A bare `counter` reads a `var` cell and `counter := v` writes it; the long form
+# is `counter.set(counter.get() + 1)`.
+
+fn main(): Int {
+  var counter := 0
+  counter := counter + 1
+  counter := counter + 1
+  counter := counter + 1
+  assert counter == 3
+  0
+}

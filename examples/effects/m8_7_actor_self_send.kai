@@ -1,0 +1,14 @@
+# `with_mailbox` installs an Actor[String] handler on the current fiber. The body
+# sends two messages to itself and receives them in FIFO order.
+
+import actor
+
+fn main(): Int / Console {
+  with_mailbox {
+    Actor.send(Actor.self(), "hello")
+    Actor.send(Actor.self(), "world")
+    Stdout.print(Actor.receive())
+    Stdout.print(Actor.receive())
+    0
+  }
+}

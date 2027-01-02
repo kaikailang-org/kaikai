@@ -1,0 +1,21 @@
+# An annotated `let` drives `check_match`, so the `match` arms upcast to
+# the declared union.
+
+type ErrorA = NoDefinida(String)
+
+type ErrorB = | DivCero
+
+type ErrorAB = ErrorA | ErrorB
+
+fn main(): Int / Stdout {
+  let xs: [Real] = []
+  let r: Result[Real, ErrorAB] = match xs {
+    [] -> Err(NoDefinida("z"))
+    [v, ...rest] -> Ok(v)
+  }
+  match r {
+    Ok(_) -> Stdout.print("ok")
+    Err(_) -> Stdout.print("err")
+  }
+  0
+}

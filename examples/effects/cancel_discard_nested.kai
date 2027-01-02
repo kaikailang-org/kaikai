@@ -1,0 +1,46 @@
+# Nested-frame continuation-discard fixture. `Cancel.raise()` fires several
+# frames DEEP inside the `handle` body (main -> outer -> mid -> inner). The
+# clause discards `resume`, so the longjmp must unwind past three live call
+# frames back to the handle's setjmp landing pad. A wrong `jmp_buf`
+# size/alignment or a frame-layout mismatch corrupts the stack only on the
+# multi-frame unwind, and may show only under ASAN / on Linux. Both backends
+# must print `41` then `42` (the value the clause returns); the body tail and
+# every `never reached` line are skipped by the unwind.
+
+fn inner(n: Int): Int / Console + Cancel {
+  Stdout.print("inner before raise")
+  Cancel.raise()
+  Stdout.print("inner never reached")
+  n + 1
+}
+
+fn mid(n: Int): Int / Console + Cancel {
+  Stdout.print("mid before inner")
+  let x = inner(n)
+  Stdout.print("mid never reached")
+  x + 1
+}
+
+fn outer(n: Int): Int / Console + Cancel {
+  Stdout.print("outer before mid")
+  let y = mid(n)
+  Stdout.print("outer never reached")
+  y + 1
+}
+
+fn main(): Int / Console + Cancel {
+  Stdout.print("before handle")
+  let r = handle {
+    let z = outer(40)
+    Stdout.print("body never reached")
+    z + 50
+  } with Cancel {
+    raise(resume) -> {
+      Stdout.print("cleanup ran")
+      42
+    }
+  }
+  Stdout.print("#{r - 1}")
+  Stdout.print("#{r}")
+  0
+}

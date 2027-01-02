@@ -1,0 +1,11 @@
+# Non-exhaustive case-block: the desugared `match` gets the exhaustiveness check,
+# which reports `B` as uncovered.
+
+type Color = R | G | B
+
+fn name(c: Color): String = match c {
+  R -> "red"
+  G -> "green"
+}
+
+fn main(): Int = 0

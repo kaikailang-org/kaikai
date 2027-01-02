@@ -1,0 +1,81 @@
+# Round-trip a list of records using BinSerialize as the cursor primitive. There
+# is no `impl BinSerialize for [T]`: dispatch resolves on the head type, which
+# cannot carry the element type through `from_bytes`. The user composes a
+# `<wrapper>_to_bytes` / `<wrapper>_from_bytes` pair over the per-type primitives
+# and `array_concat_bytes`, on the `Array[Byte]` carrier.
+
+#[derive(BinSerialize)]
+type Pt = { x: Int, y: Int }
+
+fn empty_bytes(): Array[Byte] {
+  # Reuse the BinSerialize prelude helper for the canonical empty
+  # Array[Byte] sentinel.
+  array_make(0, bin_byte(0))
+}
+
+fn pts_to_bytes(xs: [Pt]): Array[Byte] {
+  let n = list.length(xs)
+  array_concat_bytes(to_bytes(n), pts_payload(xs))
+}
+
+fn pts_payload(xs: [Pt]): Array[Byte] = match xs {
+  [] -> empty_bytes()
+  [x, ...rest] -> array_concat_bytes(to_bytes(x), pts_payload(rest))
+}
+
+fn pts_from_bytes(buf: Array[Byte], pos: Int): Result[(Int, [Pt]), String] {
+  match int_from_bytes(buf, pos) {
+    Err(m) -> Err(m)
+    Ok(p) -> {
+      let n = p.value
+      let pos1 = p.pos
+      pts_read_n(buf, pos1, n, [])
+    }
+  }
+}
+
+fn pts_read_n(
+  buf: Array[Byte],
+  pos: Int,
+  n: Int,
+  acc: [Pt]
+): Result[(Int, [Pt]), String] {
+  if n == 0 {
+    Ok((pos, list.reverse(acc)))
+  } else {
+    match pt_from_bytes(buf, pos) {
+      Err(m) -> Err(m)
+      Ok(r) -> pts_read_n(buf, r.pos, n - 1, [r.value, ...acc])
+    }
+  }
+}
+
+fn show_pt(p: Pt): String =
+  "("
+    ++ "#{p.x}"
+    ++ ","
+    ++ "#{p.y}"
+    ++ ")"
+
+fn show_pts(xs: [Pt]): String = match xs {
+  [] -> "[]"
+  [x] -> show_pt(x)
+  [x, ...rest] ->
+    show_pt(x)
+      ++ ", "
+      ++ show_pts(rest)
+}
+
+fn main(): Int {
+  let xs = [Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }, Pt { x: 5, y: 6 }]
+  let bs = pts_to_bytes(xs)
+  print("#{array_length(bs)}")
+  match pts_from_bytes(bs, 0) {
+    Err(m) -> print(m)
+    Ok(r) -> {
+      print(show_pts(r.snd))
+      print("#{r.fst}")
+    }
+  }
+  0
+}

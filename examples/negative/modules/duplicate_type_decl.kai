@@ -1,0 +1,9 @@
+# Negative fixture (modules): the same `type` name declared twice in one
+# module must be rejected with "already declared", naming the earlier
+# site.
+
+type Box = Box(Int)
+
+type Box = Box(String)
+
+fn main(): Int = 0

@@ -1,0 +1,35 @@
+# Round-trip a sum type with `#[derive(BinSerialize)]`. `to_bytes` writes a
+# 1-byte variant tag (declaration index) then the payload; `from_bytes` reads the
+# tag, decodes that variant's payload and rebuilds the constructor.
+
+#[derive(BinSerialize)]
+type Maybe = NothingM | JustM(Int)
+
+fn show_maybe(m: Maybe): String = match m {
+  NothingM -> "NothingM"
+  JustM(n) -> "JustM(" ++ "#{n}" ++ ")"
+}
+
+fn main(): Int {
+  let a = NothingM
+  let b = JustM(42)
+  let bs_a = to_bytes(a)
+  let bs_b = to_bytes(b)
+  print("#{array_length(bs_a)}")
+  print("#{array_length(bs_b)}")
+  match maybe_from_bytes(bs_a, 0) {
+    Ok(r) -> {
+      print(show_maybe(r.value))
+      print("#{r.pos}")
+    }
+    Err(m) -> print(m)
+  }
+  match maybe_from_bytes(bs_b, 0) {
+    Ok(r) -> {
+      print(show_maybe(r.value))
+      print("#{r.pos}")
+    }
+    Err(m) -> print(m)
+  }
+  0
+}

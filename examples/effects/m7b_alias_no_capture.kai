@@ -1,0 +1,14 @@
+# A lambda inside `with Eff(...) as name { body }` that references the alias must
+# NOT capture `name` in its closure environment: the alias is a handler id
+# resolved through the evidence stack, not a value.
+
+import loop
+
+fn main(): Int / Stdout {
+  var n := 0
+  repeat(3) {
+    n.set(n.get() + 1)
+    print("#{n.get()}")
+  }
+  0
+}

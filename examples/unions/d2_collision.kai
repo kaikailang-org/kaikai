@@ -1,0 +1,8 @@
+# A built-in type's name in a union is that type, so two unions cannot each
+# declare it as a variant of their own.
+
+type A = Int | Bar
+
+type B = Int | Baz
+
+fn main(): Int = 0

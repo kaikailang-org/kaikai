@@ -1,0 +1,8 @@
+# `leaf` uses stdlib `string_concat` (prelude builtin) and
+# `string_length` to build a labelled message.
+pub fn label(name: String): String =
+  "leaf<"
+    ++ name
+    ++ ">["
+    ++ "#{string.length(name)}"
+    ++ "]"

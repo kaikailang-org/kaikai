@@ -1,0 +1,12 @@
+# The lambda body inside the pipe carries an effect (`Console` via `print`):
+# the pipe rewrite must propagate the row so the enclosing function's row sees
+# `Console` and `main`'s declared `/ Console` annotation matches.
+
+fn main(): Unit / Console {
+  let xs = [1, 2, 3]
+    | (n => {
+      print("#{n}")
+      n * 2
+    })
+  each(xs, n => print("#{n}"))
+}

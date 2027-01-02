@@ -1,0 +1,28 @@
+# `Cell` and `State` share the op names `get`/`set`. The runner installs
+# State[Int] while the body performs `Cell.get()`/`Cell.set()`; the
+# op-name collision must be rejected at compile time, so `Cell.get`
+# never binds to the State handler's evidence. The sibling
+# `.err.expected` keeps this fixture out of the backend-parity glob.
+effect Cell {
+  get(): Int
+  set(n: Int): Unit
+}
+
+fn fresh[r, e](init: Int, body: () -> r / Cell + e): r / e {
+  handle {
+    body()
+  } with State[Int](init) {
+    get(resume) -> resume(state)
+    set(v, resume) -> resume((), v)
+    return(x) -> x
+  }
+}
+
+fn main(): Int / Stdout {
+  fresh(0) {
+    let a = Cell.get()
+    Cell.set(a + 5)
+    Stdout.print("cell=#{Cell.get()}")
+    0
+  }
+}

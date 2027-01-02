@@ -1,0 +1,11 @@
+# A `String` alias flows through fn signatures and `let` annotations.
+
+type Name = String
+
+fn greet(n: Name): String = "hello, " ++ n
+
+fn main(): Int / Stdout {
+  let n: Name = "kaikai"
+  Stdout.print(greet(n))
+  0
+}

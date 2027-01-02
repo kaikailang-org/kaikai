@@ -1,0 +1,6 @@
+# Silent contract: `program_name()` reads process state, yet a `main`
+# with a pure declared row calls it with no effect in its row.
+#
+# See examples/negative/silent_contract/README.md.
+
+fn main(): Int = string.length(program_name())

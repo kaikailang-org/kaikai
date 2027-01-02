@@ -1,0 +1,8 @@
+# Positions are fields, so swapped arguments are a type mismatch.
+
+type User = { name: String, age: Int }
+
+fn main(): Unit / Console {
+  let c = User(36, "ada")
+  print(c.name)
+}

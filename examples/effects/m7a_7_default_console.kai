@@ -1,0 +1,12 @@
+# `Stdout` and `Stderr` are atomic builtin effects handled by the runtime around
+# `main`. `Console` is the alias `Stdout + Stderr + Stdin`: declaring
+# `/ Console` expands to the three labels, and the runtime pushes the default
+# handlers' evidence before calling `kai_main`. A fn that declares only the
+# streams it touches uses the atomic labels.
+
+fn main(): Int / Console {
+  Stdout.print("hello")
+  Stdout.print("world")
+  Stderr.eprint("warn: this goes to stderr")
+  0
+}

@@ -1,0 +1,30 @@
+# A `let`-bound out-of-cache Int used more than once by a consuming op
+# (`bit_*` / arith) must not double-free: a `let x = <Int literal>` binder is
+# raw, so each read boxes a FRESH value (the consuming prims decref their
+# args, and an Int outside [-65536, 65535] is refcounted). The gate is
+# native == C.
+#
+# Coverage:
+#   - `big` (out-of-cache): two bit-op uses + one arith use.
+#   - `once`: a single-use big-Int let (still raw, must print correctly).
+#   - `small` (in-cache): two uses, guarding the cache range.
+
+fn main() {
+  let big = 5840696475078001361
+  let a = bit_ushr(big, 14)
+  let b = bit_shl(big, 1)
+  let c = big + 7
+  print_int(a)
+  print_int(b)
+  print_int(c)
+
+  let once = 9223372036854775807
+  print_int(bit_ushr(once, 1))
+
+  let small = 60000
+  print_int(small + small)
+  print_int(bit_and(small, 255))
+  0
+}
+
+fn print_int(n: Int): Unit / Stdout = Stdout.print("#{n}")

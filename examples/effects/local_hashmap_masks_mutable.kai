@@ -1,0 +1,22 @@
+# A HashMap built and used entirely LOCALLY masks the `Mutable` effect at the
+# function boundary, like a local `Array`: `count_unique` requires NO
+# `/ Mutable` in its row. Its `put`/`get` ops dispatch through the evidence
+# stack, so this relies on the `Mutable` default handler being installed
+# unconditionally at the base (`ensure_unconditional_defaults`); only escape
+# matters.
+
+import collections.hashmap.{HashMap, empty, put, get}
+
+fn count_unique(): Int {
+  let m = empty()
+  put(m, "a", 1)
+  put(m, "b", 1)
+  match get(m, "a") {
+    Some(_) -> 2
+    None -> 0
+  }
+}
+
+fn main(): Unit / Console {
+  print("#{count_unique()}")
+}

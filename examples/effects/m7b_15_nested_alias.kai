@@ -1,0 +1,28 @@
+# Per-instance dispatch via handle aliases. Two nested `State[Int]` handlers both
+# bind aliases (`outer`, `inner`). Op calls through the OUTER alias, made from
+# inside the INNER body, must route to the OUTER node by handler id, not to the
+# innermost handler by effect name.
+
+fn main(): Int {
+  let r = handle {
+    handle {
+      outer.set(99)
+      inner.set(7)
+      let i = inner.get()
+      let o = outer.get()
+      assert i == 7
+      assert o == 99
+      0
+    } with State[Int](0) as inner {
+      get(resume) -> resume(state)
+      set(v, resume) -> resume((), v)
+      return(x) -> x
+    }
+  } with State[Int](1) as outer {
+    get(resume) -> resume(state)
+    set(v, resume) -> resume((), v)
+    return(x) -> x
+  }
+  assert r == 0
+  0
+}

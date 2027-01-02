@@ -1,0 +1,47 @@
+# A multi-statement EBlock with a raw tail must emit the tail RAW, without a
+# `kai_int(...)` box + unbox round-trip, which would corrupt a raw `Handle`
+# (`void *`). Each fn returns a raw scalar through a block whose statements
+# include a heap value (a String param read twice, forcing a Perceus exit
+# DROP): a skipped drop leaks, and a drop run against the raw scalar is a
+# UAF.
+
+# A raw UFn helper: returns an `int64_t` from a heap String. Calls of this
+# in a block tail keep the tail raw (the unbox pass marks the call
+# MUnboxed), so a block whose tail is `len(s)` arithmetic stays raw.
+fn slen(s: String): Int = string.length(s)
+
+# `pick` — the issue's repro shape: a `let` then a raw `if` tail. `x` is a
+# raw Int (raw arith on params), so the ternary `if x > 0 { x } else { b }`
+# is a raw C ternary; the surrounding block must NOT re-box it.
+fn pick(a: Int, b: Int): Int {
+  let x = a + 1
+  if x > 0 { x } else { b }
+}
+
+# `scan` — the leak-shaped case: the String param `s` is read twice, so
+# Perceus wraps the body in
+# `EBlock([SLet(__pcs_ret, inner), __perceus_drop(s)], Some(__pcs_ret))`.
+# `slen` is a raw UFn, so `n`/`m` are raw and the inner tail `n + m` is raw
+# arith — BOTH the inner block and the __pcs_ret wrap lower raw, and the
+# exit drop of `s` must thread unchanged before the raw tail.
+fn scan(s: String): Int {
+  let n = slen(s)
+  let m = slen(s)
+  n + m
+}
+
+# `mix` — mixed raw/heap: a raw Int param `a` plus a heap String param `s`
+# read twice (exit drop). Tail is raw arith over raw helper results.
+fn mix(a: Int, s: String): Int {
+  let n = slen(s)
+  let m = slen(s)
+  a + n + m
+}
+
+fn main(): Unit / Stdout {
+  Stdout.print("#{pick(5, 9)}")  # x = 6 > 0 -> 6
+  Stdout.print("#{pick(0 - 4, 9)}")  # x = -3, not > 0 -> 9
+  Stdout.print(show(scan("hello")))  # 5 + 5 = 10
+  Stdout.print(show(scan("")))  # 0 + 0 = 0
+  Stdout.print(show(mix(100, "abc")))  # 100 + 3 + 3 = 106
+}

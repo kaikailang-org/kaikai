@@ -1,0 +1,58 @@
+# Unboxing performance benchmark, `Real` arithmetic: the chain inside
+# `pure_chain_real` collapses to raw `double` operations. Compare wall-clock
+# with the equivalent C loop `unbox_bench_real.c.ref`:
+#
+#   $ time ./build/perceus-unbox_bench_real
+#   $ time ./build/unbox_bench_real_c_ref
+
+fn pure_chain_real(seed: Real): Real {
+  # Same shape as `unbox_bench.kai::pure_chain` but on `Real` operands. The
+  # body is intentionally long so each iteration carries a meaningful unboxed
+  # `double` payload that dominates the per-call overhead of the loop.
+  #
+  # `%` is unavailable on `double` in C, so multiplication by reciprocals
+  # stands in for the integer counterpart's `%` reductions.
+  let a = 1.0 + 2.0
+  let b = a * 7.0
+  let c = b - a
+  let d = c + a + b
+  let e = d * 0.01
+  let f = e * e
+  let g = f + d
+  let h = g - 1.0
+  let i_ = h + 3.0
+  let j = i_ * 5.0
+  let k = j + a + b + c
+  let l = k * 0.001
+  let m_ = l + e + f
+  let n_ = m_ + j - h
+  let o_ = n_ * 3.0 + a
+  let p_ = o_ - b + c
+  let q_ = p_ + d + e
+  let r_ = q_ * 2.0 - f
+  let s_ = r_ + g + h
+  let t_ = s_ - i_ + j
+  let u_ = t_ + k - l
+  let v_ = u_ * 7.0 + m_
+  let w_ = v_ * 0.0001
+  let x_ = w_ + n_ + o_
+  let y_ = x_ - p_ + q_
+  let z_ = y_ + r_ - s_
+  z_ + t_ + u_ + v_ + w_ + x_ + y_
+}
+
+fn bench_loop(iters: Int, acc: Real): Real {
+  if iters > 0 {
+    let r = pure_chain_real(int_to_real(iters))
+    bench_loop(iters - 1, acc + r)
+  } else {
+    acc
+  }
+}
+
+fn main() {
+  # 1M self-tail calls through a perceus-wrapped body with a `Real`
+  # accumulator must stay in constant stack.
+  let r = bench_loop(1000000, 0.0)
+  print("#{r}")
+}

@@ -1,0 +1,12 @@
+# Silent contract: `Spawn.spawn(worker)` from a `main` whose declared row
+# omits `Spawn` is accepted, while the same call in any other function is
+# rejected (`effect not handled: Spawn`).
+#
+# See examples/negative/silent_contract/README.md.
+
+fn worker(): Int = 1
+
+fn main(): Unit {
+  let _ = Spawn.spawn(worker)
+  ()
+}

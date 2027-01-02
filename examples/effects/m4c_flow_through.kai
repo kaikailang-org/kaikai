@@ -1,0 +1,26 @@
+# Polymorphic flow-through: `outer[a]` calls `inner[a]` via `outer`'s own tparam.
+# The copy of `outer` at `Int` runs the copy of `inner` at `Int`: the grep gates
+# in `stage2/Makefile` pin this. At `String` both would be the shared code again,
+# so `main` calls the shared `outer`.
+
+fn inner[a](x: a): a = x
+
+fn outer[a](x: a): a = inner(x)
+
+fn main(): Int {
+  let a = outer(42)
+  let b = outer("kaikai")
+  assert a == 42
+  assert b == "kaikai"
+  0
+}
+
+test "flow_through ints" {
+  assert outer(1) == 1
+  assert outer(2) == 2
+}
+
+test "flow_through strings" {
+  assert outer("a") == "a"
+  assert outer("b") == "b"
+}

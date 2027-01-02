@@ -1,0 +1,21 @@
+# A `pub effect` with NO `default { }` block, performed only inside a function
+# `main` never calls, must still build on both backends: the native walk takes
+# the field-index map straight from the `effect` decl.
+
+effect Fault {
+  recoverable(msg: String): Unit
+  fatal(msg: String): Nothing
+}
+
+# Dead: never reached from main, but its body performs `Fault` ops, so
+# the native walk emits a `KPerform Fault` that needs a field-index map.
+fn unreachable_reader(msg: String): Unit / Fault {
+  Fault.recoverable(msg)
+  Fault.fatal(msg)
+  ()
+}
+
+fn main(): Int / Stdout {
+  Stdout.print("dead-perform build ok\n")
+  0
+}

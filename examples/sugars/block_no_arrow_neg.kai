@@ -1,0 +1,17 @@
+# A `{` whose contents do not begin with `->` or `Ident ("," Ident)* "->"` is an
+# ordinary block expression. Disambiguation is bounded lookahead: on
+# `{ Ident ...` the parser scans the identifier list until `->` (lambda) or
+# anything else (rewinds and parses a block).
+#
+# Here `{ x }` should be the block whose value is `x`, not a
+# lambda. The let binds `block_val` to the integer 42, not to a
+# function.
+
+fn main(): Int / Console {
+  let x = 42
+  let block_val = {
+    x  # ordinary block; binds 42
+  }
+  print("#{block_val}")  # expected: 42
+  0
+}

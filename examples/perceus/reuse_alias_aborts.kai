@@ -1,0 +1,37 @@
+# Perceus reuse-in-place, aliased-input path.
+#
+# When the recogniser fires on a match-arm rebuild but the consumed
+# cell is *aliased* at runtime (RC > 1), `kai_reuse_or_alloc_cons`
+# must NOT mutate the cell — doing so would corrupt the alias's
+# observation. The runtime guard (`kai_check_unique`) routes the
+# call to the standard `kai_cons` allocator instead and leaves the
+# original cell intact for the enclosing `kai_decref(_scr)` to
+# reclaim.
+#
+# This fixture exercises that branch: `xs` is read twice (`map_inc`
+# + `sum`) so the perceus pass keeps it dup'd to RC=2 across the
+# `map_inc` call. Without the guard, in-place mutation would
+# overwrite the head/tail of `xs` while `sum(xs)` still reads them.
+# Tier1-asan catches the bug as either a use-after-free (if `sum`
+# observes a freed sub-cell) or a wrong-output diff (if it observes
+# `map_inc`'s mutation).
+
+fn map_inc(xs: [Int]): [Int] = match xs {
+  [] -> []
+  [h, ...t] -> [h + 1, ...map_inc(t)]
+}
+
+fn sum(xs: [Int]): Int = match xs {
+  [] -> 0
+  [h, ...t] -> h + sum(t)
+}
+
+fn main(): Int / Console {
+  let xs = [1, 2, 3, 4, 5]
+  let ys = map_inc(xs)
+  let s_xs = sum(xs)  # original xs, untouched
+  let s_ys = sum(ys)  # incremented copy
+  print("#{s_xs}")
+  print("#{s_ys}")
+  0
+}

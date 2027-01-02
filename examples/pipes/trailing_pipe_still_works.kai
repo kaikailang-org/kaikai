@@ -1,0 +1,13 @@
+# The trailing-pipe shape (operator at end of line, continuation indented on
+# the next line) must work alongside the leading form.
+
+fn add1(x: Int) : Int = x + 1
+fn double(x: Int) : Int = x * 2
+
+fn main() : Unit / Console {
+  let r = 3 |>
+    add1 |>
+    double |>
+    add1
+  print("#{r}")
+}

@@ -1,0 +1,15 @@
+# `impl Hash for String` must NOT collide same-length strings, anagrams
+# included. Comparisons are printed rather than raw digests: the pairwise
+# inequalities are the property under test.
+
+fn main(): Int {
+  # Same length, different content.
+  if hash("cat") == hash("dog") { print("cat==dog (BUG)") } else { print("cat!=dog (ok)") }
+  if hash("dog") == hash("foo") { print("dog==foo (BUG)") } else { print("dog!=foo (ok)") }
+  # Anagrams: same byte multiset, different order — FNV separates them.
+  if hash("tca") == hash("act") { print("tca==act (BUG)") } else { print("tca!=act (ok)") }
+  if hash("cat") == hash("act") { print("cat==act (BUG)") } else { print("cat!=act (ok)") }
+  # Determinism: equal strings hash equally (the Hash<->Eq contract).
+  if hash("cat") == hash("cat") { print("cat==cat (ok)") } else { print("cat!=cat (BUG)") }
+  0
+}

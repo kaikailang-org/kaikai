@@ -1,0 +1,22 @@
+# `Account { balance: 4.0<USD> }`: the literal in record-field-init position
+# lowers to a `Decimal` carrier under a `<USD>` unit, matching the field type.
+
+import decimal
+
+unit USD
+
+type Account = {
+  id: Int,
+  balance: Decimal<USD>
+}
+
+fn main(): Unit / Stdout {
+  let a = Account { id: 1, balance: 100.50<USD> }
+  let b = Account { id: 2, balance: 0<USD> }
+  Stdout.print(
+    "a.id=#{a.id} raw=#{a.balance.raw} scale=#{a.balance.scale}"
+  )
+  Stdout.print(
+    "b.id=#{b.id} raw=#{b.balance.raw} scale=#{b.balance.scale}"
+  )
+}

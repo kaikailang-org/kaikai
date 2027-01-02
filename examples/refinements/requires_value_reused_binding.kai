@@ -1,0 +1,17 @@
+# `b` is read again in the body, so Perceus wraps the predicate's read in
+# `__perceus_dup(b)`. The value path must unwrap that layer
+# (`contract_single_ident_node` / `expr_pred_ident_node`) to forward `b`'s
+# value. `b` is a raw-unboxed local here.
+
+fn safe_div(a: Int, b: Int): Int
+  requires b != 0
+{
+  let q = a / b
+  q + b
+}
+
+fn zero(): Int = 0
+
+fn main(): Unit / Stdout {
+  Stdout.print("#{safe_div(10, zero())}")
+}

@@ -1,0 +1,64 @@
+# A scalar cell written inside a handle body must keep the write when a clause
+# abandons `resume` and the op site longjmps back to the install site: a cell
+# promoted to a raw local is indeterminate on the second return of the setjmp.
+# Covers the three promotable scalar classes plus the resume contrast, where
+# only the discard path can lose the write.
+
+effect Fault {
+  boom(m: String): Int
+}
+
+fn discarded_int(): Int {
+  let a = array_make(1, 0)
+  let _r = handle {
+    array_set(a, 0, 1)
+    Fault.boom("x")
+  } with Fault {
+    boom(_m, _resume) -> -1
+    return(x) -> x
+  }
+  a[0]
+}
+
+fn discarded_real(): Real {
+  let a = array_make(1, 0.5)
+  let _r = handle {
+    array_set(a, 0, 2.5)
+    Fault.boom("x")
+  } with Fault {
+    boom(_m, _resume) -> -1
+    return(x) -> x
+  }
+  a[0]
+}
+
+fn discarded_bool(): Bool {
+  let a = array_make(1, false)
+  let _r = handle {
+    array_set(a, 0, true)
+    Fault.boom("x")
+  } with Fault {
+    boom(_m, _resume) -> -1
+    return(x) -> x
+  }
+  a[0]
+}
+
+fn resumed_int(): Int {
+  let a = array_make(1, 0)
+  let _r = handle {
+    array_set(a, 0, 1)
+    Fault.boom("x")
+  } with Fault {
+    boom(_m, resume) -> resume(-1)
+    return(x) -> x
+  }
+  a[0]
+}
+
+fn main(): Unit / Stdout {
+  Stdout.print("discarded_int=#{discarded_int()}")
+  Stdout.print("discarded_real=#{discarded_real()}")
+  Stdout.print("discarded_bool=#{show(discarded_bool())}")
+  Stdout.print("resumed_int=#{resumed_int()}")
+}

@@ -1,0 +1,14 @@
+# `|?` predicates with effects: the effect row is captured at the call site as in
+# `|` and `||`. The lambda below prints, so `main` accumulates `Console` through
+# `list.filter`.
+
+fn main(): Int / Console {
+  let kept = [1, 2, 3, 4]
+    |? (n => {
+      print("test")
+      print("#{n}")
+      n > 2
+    })
+  each(kept, x => print("#{x}"))
+  0
+}

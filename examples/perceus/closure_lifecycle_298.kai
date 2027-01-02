@@ -1,0 +1,44 @@
+# Closure capture lifecycle: `kai_apply` consumes its closure, so every call
+# needs its own ref. Four shapes: a single-use let-bound closure, a multi-use
+# one, closures fed through chained stdlib helpers, and a fresh closure per
+# recursive iteration.
+
+fn make_adder(n: Int): (Int) -> Int = x => x + n
+
+fn churn(n: Int, acc: Int): Int {
+  if n == 0 {
+    acc
+  } else {
+    let f = make_adder(n)
+    let r = f(10)
+    churn(n - 1, acc + r)
+  }
+}
+
+fn list_sum(xs: [Int]): Int = match xs {
+  [] -> 0
+  [h, ...t] -> h + list_sum(t)
+}
+
+fn main(): Int / Console {
+  # 1. Single-use let-bound closure.
+  let add3 = make_adder(3)
+  print("#{add3(10)}")
+
+  # 2. Multi-use let-bound closure.
+  let f = make_adder(100)
+  print("#{f(1)}")
+  print("#{f(2)}")
+  print("#{f(3)}")
+
+  # 3. Chained higher-order helpers.
+  let xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  let bumped = map(xs, x => x + 1)
+  let doubled = map(bumped, x => x * 2)
+  let evens = filter(doubled, x => x > 10)
+  print("#{list_sum(evens)}")
+
+  # 4. Recursive closure churn.
+  print("#{churn(10, 0)}")
+  0
+}

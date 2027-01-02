@@ -1,0 +1,18 @@
+# Control: a `var` declared INSIDE the spawned task. Its `State` handler is born
+# and torn down within the child fiber and crosses no boundary, so the escape
+# check must not reject it.
+import spawn
+
+fn main(): Int / Spawn + Stdout {
+  nursery { n ->
+    let f = n.spawn {
+      var local := 0
+      local := local + 1
+      Stdout.print("worker counted: #{local}")
+      ()
+    }
+    n.await(f)
+  }
+  Stdout.print("done")
+  0
+}

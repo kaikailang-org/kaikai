@@ -1,0 +1,18 @@
+# A `let` binder with two or more non-lambda reads gets an exit
+# `__perceus_drop`: `let r = R { ... }` followed by two field reads must report
+# `tag=record allocs=1 frees=1 live=0` under `KAI_TRACE_RC=1`.
+
+type R = { a: Int, b: Int }
+
+fn use_record(): Int {
+  let r = R { a: 10, b: 20 }
+  let _ = r.a
+  let _ = r.b
+  0
+}
+
+fn main(): Int / Console {
+  let n = use_record()
+  print("#{n}")
+  0
+}

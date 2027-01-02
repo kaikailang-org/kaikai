@@ -1,0 +1,12 @@
+# Higher-order polymorphic function: `runfn` takes a function `(a) -> b` and an
+# `a`, and returns a `b`; the function is passed by name.
+
+pub fn runfn[a, b](f: (a) -> b, x: a): b = f(x)
+
+fn double(n: Int): Int = n + n
+
+fn main(): Int {
+  let r = runfn(double, 21)
+  assert r == 42
+  0
+}

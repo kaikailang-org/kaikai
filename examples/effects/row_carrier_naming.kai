@@ -1,0 +1,34 @@
+# A `fn : Stream[Int, Tick]` annotation (concrete effect in the row slot)
+# resolves the slot as a row, not a type, so the producer's `Tick` is
+# pinned in the type; the `let` annotation form is exercised too. The
+# consumer handles `Tick`, counting the effects. Expect "named ticks=2".
+
+import stream
+
+effect Tick {
+  tick(): Unit
+}
+
+fn gen(): Unit / Emit[Int] + Tick {
+  Tick.tick()
+  Emit.emit(10)
+  Tick.tick()
+  Emit.emit(20)
+}
+
+fn mk(): Stream[Int, Tick] = Stream(gen)
+
+fn main(): Int / Stdout {
+  let hits = array_make(1, 0)
+  handle {
+    let s: Stream[Int, Tick] = mk()
+    stream.each(s, _n => ())
+  } with Tick {
+    tick(resume) -> {
+      hits[0] := hits[0] + 1
+      resume(())
+    }
+  }
+  Stdout.print("named ticks=#{hits[0]}")
+  0
+}

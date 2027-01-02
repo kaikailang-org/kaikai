@@ -1,0 +1,150 @@
+## Detection of polymorphic recursion at a growing type: a generic that reaches itself through its own request chain at a type strictly containing the one it started from, or at ever larger units.
+
+import compiler.ast
+import compiler.monomorph
+import compiler.ast_decl
+import compiler.ast_ids
+import compiler.infer_handle_walk
+import compiler.infer_unit_tables
+import compiler.monomorph_mangle
+import compiler.monomorph_polys
+import compiler.symtab
+import compiler.written
+import compiler.util
+
+fn ty_children(t: Ty): [Ty] = match t {
+  TyListT(a) -> [a]
+  TyFnT(ps, r, _) -> [r, ...ps]
+  TyCon(_, as_) -> as_
+  TyDimT(b, _) -> [b]
+  TyRefineT(b, _, _) -> [b]
+  TyShapeApp(_, a) -> [a]
+  TyUnion(ps) -> ps
+  TyVarT(_) -> []
+  TyInt -> []
+  TyReal -> []
+  TyBool -> []
+  TyChar -> []
+  TyString -> []
+  TyUnit -> []
+  TyByte -> []
+  TyInt32 -> []
+  TyUInt32 -> []
+  TyUInt64 -> []
+  TyInt128 -> []
+  TyHandle -> []
+  TyAny -> []
+  TyNothing -> []
+}
+
+fn ty_has_proper_sub(big: Ty, small: Ty): Bool =
+  any(ty_children(big), c => ty_list_eq([c], [small]) or ty_has_proper_sub(c, small))
+
+fn tys_grow(old: [Ty], new_: [Ty]): Bool = match old {
+  [] -> false
+  [o, ...orest] -> match new_ {
+    [] -> false
+    [n, ...nrest] -> ty_has_proper_sub(n, o) or tys_grow(orest, nrest)
+  }
+}
+
+fn grows_from(anc: MonoTuple, nt: MonoTuple): Bool = match anc {
+  MT(as_, atys, _) -> match nt {
+    MT(ns, ntys, _) -> sym_same(as_, ns) and tys_grow(atys, ntys)
+  }
+}
+
+## The tuple of `chain` that `nt` strictly grows from, when it is one.
+pub(pkg) fn growth_root(chain: [MonoTuple], nt: MonoTuple): Option[MonoTuple] =
+  match find(chain, a => grows_from(a, nt)) {
+    Some(a) -> Some(a)
+    None -> unit_growth_root(chain, nt)
+  }
+
+# A recursive call maps the unit parameters by a fixed product of powers. From
+# any start that either comes back to a tuple already seen or grows without
+# bound, and one that comes back stops setting new largest weights after a few
+# steps. So the chain grows when `nt` outweighs every earlier tuple and that
+# has already happened more often than the parameters can account for.
+fn unit_growth_root(chain: [MonoTuple], nt: MonoTuple): Option[MonoTuple] = match nt {
+  MT(s, tys, units) -> {
+    let same = filter(
+      chain,
+      t => match t {
+        MT(ts, ttys, _) -> sym_same(ts, s) and ty_list_eq(ttys, tys)
+      }
+    )
+    let seen = weight_records(list.reverse(same), -1, 0)
+    if tuple_weight(nt) > seen.top and seen.count >= 2 + list.length(units) {
+      head(same)
+    } else {
+      None
+    }
+  }
+}
+
+# How many tuples outweigh all those before them, and the largest weight.
+type WeightRecords = { top: Int, count: Int }
+
+fn weight_records(ts: [MonoTuple], top: Int, count: Int): WeightRecords = match ts {
+  [] -> WeightRecords { top, count }
+  [t, ...rest] -> {
+    let w = tuple_weight(t)
+    if w > top { weight_records(rest, w, count + 1) } else { weight_records(rest, top, count) }
+  }
+}
+
+# The exponents of every unit argument, added up without their signs.
+fn tuple_weight(t: MonoTuple): Int = match t {
+  MT(_, _, units) -> foldl(units, 0, (n, u) => n + unit_weight(unit_to_table(u)))
+}
+
+fn unit_weight(t: UTable): Int {
+  let syms = foldl(
+    t.syms,
+    0,
+    (n, e) => match e {
+      USE(_, k) -> n + abs(k)
+    }
+  )
+  foldl(
+    t.vars,
+    syms,
+    (n, e) => match e {
+      UVE(_, k) -> n + abs(k)
+    }
+  )
+}
+
+## The function of `t` and the types and units it is at, as a message names them.
+pub(pkg) fn tuple_text(tab: SymTab, t: MonoTuple): String =
+  written_text(decl_name(tab, mt_sym(t))) ++ args_text(tab, t)
+
+## The types and units `t` is at, in brackets; nothing when there are none.
+pub(pkg) fn args_text(tab: SymTab, t: MonoTuple): String = match t {
+  MT(_, [], []) -> ""
+  MT(_, tys, units) -> {
+    let args =
+      map(tys, ty => inf_ty_to_string(tab, ty)) ++ map(units, inf_unit_canon_display)
+    concat_all(["[", join_with(args, ", "), "]"])
+  }
+}
+
+## The error for `nt`, at `place`, growing from `root`: it names the function and both instantiations.
+pub(pkg) fn growth_violation(
+  tab: SymTab,
+  root: MonoTuple,
+  nt: MonoTuple,
+  place: LineCol
+): BoundViolation {
+  let msg = concat_all([
+    "polymorphic recursion at a growing type under a handler of that type: `",
+    tuple_text(tab, root),
+    "` reaches `",
+    tuple_text(tab, nt),
+    "`, and each needs a handler of its own, so they never end"
+  ])
+  match place {
+    MoLC(l, c) -> BV(msg, l, c)
+  }
+}

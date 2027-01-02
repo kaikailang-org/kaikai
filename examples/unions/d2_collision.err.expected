@@ -1,0 +1,3 @@
+type 'Int' is declared by both 'type A = ...'
+and 'type B = ...'
+rename one of the two variants

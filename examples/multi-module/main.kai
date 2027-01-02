@@ -1,0 +1,12 @@
+# Sibling-module + nested-directory auto-discovery via
+# `kai run`. The driver passes `--path "$(dirname "$src")"` so the
+# resolver finds `math.kai` next to `main.kai` and `geo/shapes.kai`
+# under the entry directory.
+
+import math
+import geo.shapes
+
+fn main() {
+  print("#{math.square(7)}")
+  print("#{shapes.area_square(5)}")
+}

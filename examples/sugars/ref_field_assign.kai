@@ -1,0 +1,12 @@
+# `record.field := v` writes a `Ref`-typed field. The `.`-path
+# desugars to `n.next.set(99)`, which the typer maps to
+# `Mutable.ref_set`.
+
+type Node = { id: Int, next: Ref[Int] }
+
+fn main(): Unit / Mutable + Console {
+  let n = Node { id: 1, next: &7 }
+  print("#{@n.next}")
+  n.next := 99
+  print("#{@n.next}")
+}

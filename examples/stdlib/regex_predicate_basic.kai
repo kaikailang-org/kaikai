@@ -1,0 +1,30 @@
+# Refinement-side regex predicate. The `~r/.../` sigil lexes as one token;
+# `where matches ~r/.../` desugars to `matches(self, ~r/.../)`, a predicate-pure
+# stdlib helper that is true iff the entire string matches.
+#
+# Covered: the lexer accepts `~r/pattern/`; the parser desugars the `where` shape
+# and the predicate validator accepts it; at run time `__ref_pred_Slug` calls
+# `matches` and `regexp.compile_or_panic` and returns the right Bool.
+
+type Slug = String where matches ~r/^[a-z][a-z0-9-]{0,30}$/
+
+# `x : Slug` in a match arm lowers to a guard calling `__ref_pred_Slug(x)`. The
+# guard fires per arm, so accept and reject are observable without subtyping
+# coercion.
+
+import regexp.{matches}
+
+fn classify(s: String): String = match s {
+  x : Slug -> "slug"
+  _ -> "other"
+}
+
+fn main(): Unit / Stdout {
+  Stdout.print(classify("hello"))  # accepts: lowercase
+  Stdout.print(classify("hello-world"))  # accepts: dash mid-word
+  Stdout.print(classify("a"))  # accepts: single char
+  Stdout.print(classify("Hello"))  # rejects: capital
+  Stdout.print(classify("hello world"))  # rejects: space
+  Stdout.print(classify("hello!"))  # rejects: punctuation
+  Stdout.print(classify(""))  # rejects: empty (head class)
+}

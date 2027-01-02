@@ -1,0 +1,36 @@
+# Round-trip a recursive sum (binary tree of Ints). The validator whitelists the
+# type's own name in the `Branch` payload, and the synthesised `from_bytes` calls
+# itself via `__pimpl_BinSerialize_BTree_from_bytes`. No cycle detection is
+# needed: the encoded stream is a finite serialisation of a finite tree.
+
+#[derive(BinSerialize)]
+type BTree = Leaf(Int) | Branch(BTree, BTree)
+
+fn show_tree(t: BTree): String = match t {
+  Leaf(n) -> "L(" ++ "#{n}" ++ ")"
+  Branch(l, r) ->
+    "B("
+      ++ show_tree(l)
+      ++ ","
+      ++ show_tree(r)
+      ++ ")"
+}
+
+fn round(t: BTree): Unit / Stdout {
+  let bs = to_bytes(t)
+  print("#{array_length(bs)}")
+  match btree_from_bytes(bs, 0) {
+    Ok(r) -> {
+      print(show_tree(r.value))
+      print("#{r.pos}")
+    }
+    Err(m) -> print(m)
+  }
+}
+
+fn main(): Int {
+  round(Leaf(42))
+  round(Branch(Leaf(1), Leaf(2)))
+  round(Branch(Leaf(1), Branch(Leaf(2), Leaf(3))))
+  0
+}
